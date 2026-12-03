@@ -1,5 +1,8 @@
+import traceback
+
 from asyncpg import InvalidPasswordError
 from ddtrace import tracer
+from ddtrace.constants import ERROR_MSG, ERROR_STACK, ERROR_TYPE
 from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -15,10 +18,83 @@ from apps.shared.exception import BaseError
 from infrastructure.logger import logger
 
 
-def _set_trace_exception(exc: Exception) -> None:
+def _set_trace_exception(exc: Exception, message: str | None = None) -> None:
     span = tracer.current_span()
-    if span:
+    if not span:
+        return
+    if message is None:
+        # Default to span.set_exc_info
         span.set_exc_info(type(exc), exc, exc.__traceback__)
+    else:
+        # Custom message when span.set_exc_info could carry request data
+        span.error = 1
+        span.set_tag_str(ERROR_TYPE, f"{type(exc).__module__}.{type(exc).__name__}")
+        span.set_tag_str(ERROR_MSG, message)
+        span.set_tag_str(ERROR_STACK, "".join(traceback.format_tb(exc.__traceback__)))
+
+
+# Fields to redact by exact match for specific API endpoints
+_REDACT_FIELD_NAMES = {
+    # Emails
+    "POST /logs/notification": {"userid"},
+}
+
+# Fields to redact by substring match for all API endpoints
+_REDACT_FIELD_SUBSTRINGS = {
+    # Names
+    "firstname",
+    "lastname",
+    "nickname",
+    "username",
+    # Emails
+    "email",
+    "recipient",
+    # Secrets
+    "code",
+    "password",
+    "secret",
+    "token",
+}
+
+# Redact any fields nested beyond max depth
+_REDACT_MAX_DEPTH = 4
+
+# Replacement text for redacted fields
+_REDACT_TEXT = "[redacted]"
+
+
+def _should_redact(name: str, endpoint: str) -> bool:
+    # Normalize camelCase and snake_case to alllowercase
+    normalized = name.lower().replace("_", "")
+    # Redact exact field name match for specific endpoints
+    if endpoint in _REDACT_FIELD_NAMES and normalized in _REDACT_FIELD_NAMES[endpoint]:
+        return True
+    # Redact substring match for all endpoints
+    if any(substring in normalized for substring in _REDACT_FIELD_SUBSTRINGS):
+        return True
+    return False
+
+
+def _redact(value, loc: tuple = (), endpoint: str = "", depth: int = 0):
+    """Strip values that may carry PII or secrets from a rejected request body.
+
+    - `value` -- `input` of a Pydantic error (whole body or rejected body)
+    - `loc` -- path to `value`, starting with the `loc` of a Pydantic error
+    - `endpoint` -- method and route e.g. "POST /logs/notification"
+    - `depth` -- levels descended into original `value`
+
+    Replace with `_REDACT_TEXT` if `loc` matches `_REDACT_FIELD_NAMES` or
+    `_REDACT_FIELD_SUBSTRINGS`, or if `depth` exceeds `_REDACT_MAX_DEPTH`.
+    """
+    if any(isinstance(part, str) and _should_redact(part, endpoint) for part in loc):
+        return _REDACT_TEXT
+    if depth > _REDACT_MAX_DEPTH:
+        return _REDACT_TEXT
+    if isinstance(value, dict):
+        return {key: _redact(item, loc + (key,), endpoint, depth + 1) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redact(item, loc + (index,), endpoint, depth + 1) for index, item in enumerate(value)]
+    return value
 
 
 def custom_base_errors_handler(_: HTTPConnection, error: BaseError) -> JSONResponse:
@@ -104,23 +180,21 @@ def pydantic_validation_errors_handler(request: Request, error: RequestValidatio
         error_location={"file": error.endpoint_file, "line": error.endpoint_line, "function": error.endpoint_function}
     )
 
-    _set_trace_exception(error)
+    # Custom message to avoid logging unredacted request body
+    route_or_url_path = getattr(request.scope.get("route"), "path", request.url.path)
+    endpoint = f"{request.method} {route_or_url_path}"
+    _set_trace_exception(error, message=f"{len(error.errors())} validation error(s) at {endpoint}")
 
     for err in error.errors():
-        if isinstance(err, dict):
-            message = err["msg"]
-            path = list(err["loc"])
-            error_type = err["type"]
-            loc = ".".join(map(str, list(err.get("loc", []))))
-            error_input = err.get("input")
-        else:
-            # TODO This else might be dead
-            message = str(err.exc)
-            path = list(err.loc_tuple())
-            error_type = ""
-            error_input = ""
-        errors.append(ErrorResponse(message=message, path=path))
-        this_logger.warning(message, exc_info=error, extra={"field": loc, "type": error_type, "input": error_input})
+        message = err["msg"]
+        loc = err["loc"]
+        error_type = err["type"]
+        field = ".".join(map(str, loc))
+        error_input = _redact(err.get("input"), loc, endpoint)
+        errors.append(ErrorResponse(message=message, path=list(loc)))
+
+        # Do not provide exc_info to avoid logging unredacted request body
+        this_logger.warning(message, extra={"field": field, "type": error_type, "input": error_input})
 
     response = ErrorResponseMulti(result=errors)
     return JSONResponse(
