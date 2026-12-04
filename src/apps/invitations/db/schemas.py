@@ -1,4 +1,4 @@
-from sqlalchemy import Column, ForeignKey, String, Unicode, text
+from sqlalchemy import Column, ForeignKey, Index, String, Unicode, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy_utils import StringEncryptedType
@@ -23,6 +23,14 @@ class InvitationSchema(Base):
     user_id = Column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
     tag = Column(String())
     title = Column(StringEncryptedType(Unicode, get_key))
+
+    __table_args__ = (
+        Index(
+            "ix_invitations_pending_subject_id",
+            text("((meta ->> 'subject_id')::uuid)"),
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
 
     @hybrid_property
     def subject_id(self):
