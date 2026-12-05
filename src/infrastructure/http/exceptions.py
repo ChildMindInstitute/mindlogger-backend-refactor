@@ -28,9 +28,9 @@ def _set_trace_exception(exc: Exception, message: str | None = None) -> None:
     else:
         # Custom message when span.set_exc_info could carry request data
         span.error = 1
-        span.set_tag_str(ERROR_TYPE, f"{type(exc).__module__}.{type(exc).__name__}")
-        span.set_tag_str(ERROR_MSG, message)
-        span.set_tag_str(ERROR_STACK, "".join(traceback.format_tb(exc.__traceback__)))
+        span.set_tag(ERROR_TYPE, f"{type(exc).__module__}.{type(exc).__name__}")
+        span.set_tag(ERROR_MSG, message)
+        span.set_tag(ERROR_STACK, "".join(traceback.format_tb(exc.__traceback__)))
 
 
 # Fields to redact by exact match for specific API endpoints

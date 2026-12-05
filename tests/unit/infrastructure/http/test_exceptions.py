@@ -77,8 +77,8 @@ def test_pydantic_validation_errors_handler(mocker: MockerFixture):
         "extra": {"field": "body", "type": "value_error", "input": {"user_id": "[redacted]", "device_id": DEVICE_ID}}
     }
     span.set_exc_info.assert_not_called()
-    span.set_tag_str.assert_any_call(ERROR_TYPE, "fastapi.exceptions.RequestValidationError")
-    span.set_tag_str.assert_any_call(ERROR_MSG, "1 validation error(s) at POST /logs/notification")
+    span.set_tag.assert_any_call(ERROR_TYPE, "fastapi.exceptions.RequestValidationError")
+    span.set_tag.assert_any_call(ERROR_MSG, "1 validation error(s) at POST /logs/notification")
     assert EMAIL not in str(span.mock_calls)
 
 
@@ -92,5 +92,5 @@ def test_pydantic_validation_errors_handler__route_template(mocker: MockerFixtur
 
     pydantic_validation_errors_handler(request, _make_error({}))
 
-    span.set_tag_str.assert_any_call(ERROR_MSG, f"1 validation error(s) at POST {route}")
+    span.set_tag.assert_any_call(ERROR_MSG, f"1 validation error(s) at POST {route}")
     assert key not in str(span.mock_calls)
