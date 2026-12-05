@@ -169,7 +169,7 @@ class TestNotificationLogs(BaseTest):
     ):
         for payload in dummy_logs_payload:
             response = await client.post(self.logs_url, data=payload)
-            assert response.status_code == 201
+            assert response.status_code == 201, response.json()
 
         create_data = dict(
             user_id="tom@gettingcurious.com",
@@ -228,7 +228,7 @@ class TestNotificationLogs(BaseTest):
         ]
         for payload in payloads:
             response = await client.post(self.logs_url, data=payload)
-            assert response.status_code == 201
+            assert response.status_code == 201, response.json()
 
         create_data = dict(
             user_id="tom@gettingcurious.com",
@@ -265,11 +265,19 @@ class TestNotificationLogs(BaseTest):
                 notification_in_queue=[{"name": "in_queue2"}],
                 scheduled_notifications=[{"name": "notifications2"}],
             ),
+            dict(
+                user_id="tom@gettingcurious.com",
+                device_id="deviceid",
+                action_type="test",
+                notification_descriptions=None,
+                notification_in_queue=[],
+                scheduled_notifications=[],
+            ),
         ]
 
         for payload in payloads:
             response = await client.post(self.logs_url, data=payload)
-            assert response.status_code == 201
+            assert response.status_code == 201, response.json()
 
         query = dict(
             email="tom@gettingcurious.com",
@@ -286,6 +294,19 @@ class TestNotificationLogs(BaseTest):
         )
         assert has_empty_array
 
+    async def test_create_log_reject_all_null(self, client):
+        create_data = dict(
+            user_id="tom@gettingcurious.com",
+            device_id="deviceid",
+            action_type="test",
+            notification_descriptions=None,
+            notification_in_queue=None,
+            scheduled_notifications=None,
+        )
+
+        response = await client.post(self.logs_url, data=create_data)
+        assert response.status_code == 422, response.json()
+
     @mark.parametrize(
         "param,payloads",
         (
@@ -300,7 +321,7 @@ class TestNotificationLogs(BaseTest):
     async def test_create_log_allow_empty_array_if_prev_is_none(self, client, param, payloads):
         for payload in payloads:
             response = await client.post(self.logs_url, data=payload)
-            assert response.status_code == 201
+            assert response.status_code == 201, response.json()
 
         query = dict(
             email="tom@gettingcurious.com",
