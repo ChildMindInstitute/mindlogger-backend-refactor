@@ -17,6 +17,7 @@ class FirebaseNotificationType(enum.StrEnum):
     APPLET_UPDATE = "applet-update-alert"
     APPLET_DELETE = "applet-delete-alert"
     SCHEDULE_UPDATED = "schedule-updated"
+    ASSIGNMENTS_UPDATED = "assignments-updated"
 
 
 class FirebaseData(InternalModel):
