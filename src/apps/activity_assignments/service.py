@@ -205,6 +205,33 @@ class ActivityAssignmentService:
             )
             _ = asyncio.create_task(service.send(message))
 
+    async def get_push_notifications(
+        self, applet_id: uuid.UUID, assignments: list[ActivityAssignment], is_removal: bool = False
+    ) -> dict[uuid.UUID, tuple[str, str]]:
+        """
+        Returns the push (title, body) for each respondent user with an account, keyed by user ID.
+        """
+        activity_ids = [assignment.activity_id for assignment in assignments if assignment.activity_id]
+        flow_ids = [assignment.activity_flow_id for assignment in assignments if assignment.activity_flow_id]
+        activities = await ActivitiesCRUD(self.session).get_by_applet_id_and_activities_ids(applet_id, activity_ids)
+        flows = await FlowsCRUD(self.session).get_by_applet_id_and_flows_ids(applet_id, flow_ids)
+        names = {entity.id: entity.name for entity in [*activities, *flows]}
+
+        respondent_names: dict[uuid.UUID, set[str]] = defaultdict(set)
+        for assignment in assignments:
+            activity_or_flow_id = assignment.activity_id or assignment.activity_flow_id
+            if activity_or_flow_id in names:
+                respondent_names[assignment.respondent_subject_id].add(names[activity_or_flow_id])
+
+        subjects = await SubjectsCrud(self.session).get_by_ids(list(respondent_names))
+
+        # Subjects without a user haven't accepted their invitation, so they have no device
+        return {
+            subject.user_id: self._get_push_text(respondent_names[subject.id], is_removal)
+            for subject in subjects
+            if subject.user_id
+        }
+
     async def exist(self, assignment: ActivityAssignmentCreate) -> ActivityAssigmentSchema | None:
         """
         Returns whether an assignment matching the given assignment schema values exists and has not been soft-deleted.
