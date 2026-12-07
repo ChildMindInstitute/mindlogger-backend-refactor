@@ -4,14 +4,12 @@ import uuid
 from typing import Self
 
 from pydantic import BaseModel, field_validator, model_validator
-from pydantic.types import PositiveInt
 
 from apps.shared.domain import InternalModel, PublicModel
 
 __all__ = [
     "NotificationLogCreate",
     "PublicNotificationLog",
-    "NotificationLogQuery",
 ]
 
 
@@ -19,12 +17,6 @@ class _NotificationLogBase(BaseModel):
     action_type: str
     user_id: str
     device_id: str
-
-
-class NotificationLogQuery(BaseModel):
-    email: str
-    device_id: str
-    limit: PositiveInt = 1
 
 
 class NotificationLogCreate(_NotificationLogBase, InternalModel):
