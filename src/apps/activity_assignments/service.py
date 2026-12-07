@@ -4,6 +4,13 @@ from collections import defaultdict
 
 from apps.activities.crud import ActivitiesCRUD
 from apps.activities.db.schemas import ActivitySchema
+from apps.activity_assignments.constants import (
+    ASSIGNED_MANY_PUSH_TITLE,
+    ASSIGNED_PUSH_BODY,
+    MANY_PUSH_BODY,
+    REMOVED_MANY_PUSH_TITLE,
+    REMOVED_PUSH_BODY,
+)
 from apps.activity_assignments.crud.assignments import ActivityAssigmentCRUD
 from apps.activity_assignments.db.schemas import ActivityAssigmentSchema
 from apps.activity_assignments.domain.assignments import (
@@ -488,3 +495,10 @@ class ActivityAssignmentService:
     @staticmethod
     def _get_email_template_name() -> str:
         return "new_activity_assignments"
+
+    @staticmethod
+    def _get_push_text(names: set[str], is_removal: bool) -> tuple[str, str]:
+        if len(names) == 1:
+            return next(iter(names)), REMOVED_PUSH_BODY if is_removal else ASSIGNED_PUSH_BODY
+
+        return REMOVED_MANY_PUSH_TITLE if is_removal else ASSIGNED_MANY_PUSH_TITLE, MANY_PUSH_BODY
