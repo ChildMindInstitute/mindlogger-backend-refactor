@@ -28,7 +28,6 @@ class TestAnswerActivityItemsDR(BaseTest):
     log_upload_url = "/file/log-file/{device_id}/upload-url"
     presign_url = "/file/{applet_id}/presign"
     log_upload_old_url = "/file/log-file/{device_id}"
-    log_download_url = "/file/log-file/{user_email}/{device_id}"
     log_check_url = "/file/log-file/{device_id}/check"
 
     @pytest.fixture
