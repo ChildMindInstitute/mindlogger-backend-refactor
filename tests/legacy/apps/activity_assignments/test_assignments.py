@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.legacy.base import BaseTest
 from tests.legacy.client import TestClient
 
-from apps.activity_assignments.constants import ASSIGNED_MANY_PUSH_TITLE, MANY_PUSH_BODY
+from apps.activity_assignments.constants import ASSIGNED_MANY_PUSH_TITLE, MANY_PUSH_BODY, REMOVED_PUSH_BODY
 from apps.activity_assignments.db.schemas import ActivityAssigmentSchema
 from apps.activity_assignments.domain.assignments import (
     ActivitiesAssignmentsCreate,
@@ -1118,6 +1118,44 @@ class TestActivityAssignments(BaseTest):
         assert model.respondent_subject_id == subject_id
         assert model.target_subject_id == target_id
         assert model.is_deleted is True
+
+    async def test_unassign_sends_push_notification(
+        self,
+        client: TestClient,
+        applet_one: AppletFull,
+        tom: User,
+        tom_applet_one_subject: SubjectFull,
+        device_tom: str,
+        fcm_client: FCMNotificationTest,
+    ):
+        client.login(tom)
+        assignments = ActivitiesAssignmentsCreate(
+            assignments=[
+                ActivityAssignmentCreate(
+                    activity_id=applet_one.activities[0].id,
+                    respondent_subject_id=tom_applet_one_subject.id,
+                    target_subject_id=tom_applet_one_subject.id,
+                )
+            ]
+        )
+        url = self.activities_assign_unassign_applet.format(applet_id=applet_one.id)
+
+        response = await client.post(url, data=assignments)
+        assert response.status_code == http.HTTPStatus.CREATED, response.json()
+        fcm_client.notifications.clear()
+
+        response = await client.delete(url, data=assignments.model_dump())
+        assert response.status_code == http.HTTPStatus.NO_CONTENT
+
+        assert len(fcm_client.notifications[device_tom]) == 1
+        notification = json.loads(fcm_client.notifications[device_tom][0])
+        assert notification["title"] == applet_one.activities[0].name
+        assert notification["body"] == REMOVED_PUSH_BODY
+
+        # Already removed, so no second push
+        response = await client.delete(url, data=assignments.model_dump())
+        assert response.status_code == http.HTTPStatus.NO_CONTENT
+        assert len(fcm_client.notifications[device_tom]) == 1
 
     async def test_unassign_no_effect_with_wrong_activity(
         self,
