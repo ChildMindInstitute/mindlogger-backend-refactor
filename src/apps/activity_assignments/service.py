@@ -355,7 +355,7 @@ class ActivityAssignmentService:
 
         return entities
 
-    async def unassign_many(self, assignments_unassign: list[ActivityAssignmentDelete]) -> None:
+    async def unassign_many(self, assignments_unassign: list[ActivityAssignmentDelete]) -> list[ActivityAssignment]:
         """
         Unassigns multiple activity assignments by marking them as deleted.
 
@@ -385,11 +385,22 @@ class ActivityAssignmentService:
             target_subject_ids.append(assignment.target_subject_id)
             respondent_subject_ids.append(assignment.respondent_subject_id)
 
-        await ActivityAssigmentCRUD(self.session).delete_many(
+        removed = await ActivityAssigmentCRUD(self.session).delete_many(
             activity_or_flow_ids=activity_or_flow_ids,  # type: ignore
             respondent_subject_ids=respondent_subject_ids,
             target_subject_ids=target_subject_ids,
         )
+
+        return [
+            ActivityAssignment(
+                id=assignment.id,
+                activity_id=assignment.activity_id,
+                activity_flow_id=assignment.activity_flow_id,
+                respondent_subject_id=assignment.respondent_subject_id,
+                target_subject_id=assignment.target_subject_id,
+            )
+            for assignment in removed
+        ]
 
     async def delete_by_activity_or_flow_ids(self, activity_or_flow_ids: list[uuid.UUID]) -> None:
         await ActivityAssigmentCRUD(self.session).delete_by_activity_or_flow_ids(activity_or_flow_ids)

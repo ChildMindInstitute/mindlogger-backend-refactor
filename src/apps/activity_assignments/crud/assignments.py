@@ -1,8 +1,10 @@
 import datetime
 import uuid
+from typing import Sequence
 
 from sqlalchemy import and_, case, func, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import Row
 from sqlalchemy.orm import InstrumentedAttribute, Query, aliased
 
 from apps.activities.db.schemas import ActivitySchema
@@ -191,7 +193,7 @@ class ActivityAssigmentCRUD(BaseCRUD[ActivityAssigmentSchema]):
         activity_or_flow_ids: list[uuid.UUID],
         respondent_subject_ids: list[uuid.UUID],
         target_subject_ids: list[uuid.UUID],
-    ):
+    ) -> Sequence[Row]:
         """
         Marks the `is_deleted` field as True for all matching assignments based on the provided
         activity or flow IDs, respondent subject IDs, and target subject IDs. The method ensures
@@ -210,7 +212,8 @@ class ActivityAssigmentCRUD(BaseCRUD[ActivityAssigmentSchema]):
 
         Returns:
         -------
-        None
+        Sequence[Row]
+            The removed assignments. Already removed ones are skipped.
 
         Raises:
         ------
@@ -234,11 +237,20 @@ class ActivityAssigmentCRUD(BaseCRUD[ActivityAssigmentSchema]):
                         ActivityAssigmentSchema.respondent_subject_id,
                         ActivityAssigmentSchema.target_subject_id,
                     ).in_(zip(activity_or_flow_ids, respondent_subject_ids, target_subject_ids)),
-                )
+                ),
+                ActivityAssigmentSchema.soft_exists(),
             )
             .values(is_deleted=True)
+            .returning(
+                ActivityAssigmentSchema.id,
+                ActivityAssigmentSchema.activity_id,
+                ActivityAssigmentSchema.activity_flow_id,
+                ActivityAssigmentSchema.respondent_subject_id,
+                ActivityAssigmentSchema.target_subject_id,
+            )
         )
-        await self._execute(stmt)
+        db_result = await self._execute(stmt)
+        return db_result.all()
 
     async def get_by_applet(self, applet_id: uuid.UUID, query_params: QueryParams) -> list[ActivityAssigmentSchema]:
         respondent_schema = aliased(SubjectSchema)
