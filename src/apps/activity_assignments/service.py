@@ -4,13 +4,6 @@ from collections import defaultdict
 
 from apps.activities.crud import ActivitiesCRUD
 from apps.activities.db.schemas import ActivitySchema
-from apps.activity_assignments.constants import (
-    ASSIGNED_MANY_PUSH_TITLE,
-    ASSIGNED_PUSH_BODY,
-    MANY_PUSH_BODY,
-    REMOVED_MANY_PUSH_TITLE,
-    REMOVED_PUSH_BODY,
-)
 from apps.activity_assignments.crud.assignments import ActivityAssigmentCRUD
 from apps.activity_assignments.db.schemas import ActivityAssigmentSchema
 from apps.activity_assignments.domain.assignments import (
@@ -205,32 +198,15 @@ class ActivityAssignmentService:
             )
             _ = asyncio.create_task(service.send(message))
 
-    async def get_push_notifications(
-        self, applet_id: uuid.UUID, assignments: list[ActivityAssignment], is_removal: bool = False
-    ) -> dict[uuid.UUID, tuple[str, str]]:
+    async def get_push_recipients(self, assignments: list[ActivityAssignment]) -> list[uuid.UUID]:
         """
-        Returns the push (title, body) for each respondent user with an account, keyed by user ID.
+        Returns the user IDs of the respondents in the given assignments who have an account.
         """
-        activity_ids = [assignment.activity_id for assignment in assignments if assignment.activity_id]
-        flow_ids = [assignment.activity_flow_id for assignment in assignments if assignment.activity_flow_id]
-        activities = await ActivitiesCRUD(self.session).get_by_applet_id_and_activities_ids(applet_id, activity_ids)
-        flows = await FlowsCRUD(self.session).get_by_applet_id_and_flows_ids(applet_id, flow_ids)
-        names = {entity.id: entity.name for entity in [*activities, *flows]}
-
-        respondent_names: dict[uuid.UUID, set[str]] = defaultdict(set)
-        for assignment in assignments:
-            activity_or_flow_id = assignment.activity_id or assignment.activity_flow_id
-            if activity_or_flow_id in names:
-                respondent_names[assignment.respondent_subject_id].add(names[activity_or_flow_id])
-
-        subjects = await SubjectsCrud(self.session).get_by_ids(list(respondent_names))
+        respondent_subject_ids = list({assignment.respondent_subject_id for assignment in assignments})
+        subjects = await SubjectsCrud(self.session).get_by_ids(respondent_subject_ids)
 
         # Subjects without a user haven't accepted their invitation, so they have no device
-        return {
-            subject.user_id: self._get_push_text(respondent_names[subject.id], is_removal)
-            for subject in subjects
-            if subject.user_id
-        }
+        return [subject.user_id for subject in subjects if subject.user_id]
 
     async def exist(self, assignment: ActivityAssignmentCreate) -> ActivityAssigmentSchema | None:
         """
@@ -533,10 +509,3 @@ class ActivityAssignmentService:
     @staticmethod
     def _get_email_template_name() -> str:
         return "new_activity_assignments"
-
-    @staticmethod
-    def _get_push_text(names: set[str], is_removal: bool) -> tuple[str, str]:
-        if len(names) == 1:
-            return next(iter(names)), REMOVED_PUSH_BODY if is_removal else ASSIGNED_PUSH_BODY
-
-        return REMOVED_MANY_PUSH_TITLE if is_removal else ASSIGNED_MANY_PUSH_TITLE, MANY_PUSH_BODY

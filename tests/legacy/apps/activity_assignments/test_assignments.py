@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.legacy.base import BaseTest
 from tests.legacy.client import TestClient
 
-from apps.activity_assignments.constants import ASSIGNED_MANY_PUSH_TITLE, MANY_PUSH_BODY, REMOVED_PUSH_BODY
+from apps.activity_assignments.constants import ASSIGNMENTS_UPDATED_PUSH
 from apps.activity_assignments.db.schemas import ActivityAssigmentSchema
 from apps.activity_assignments.domain.assignments import (
     ActivitiesAssignmentsCreate,
@@ -351,8 +351,8 @@ class TestActivityAssignments(BaseTest):
         # One push for both assignments
         assert len(fcm_client.notifications[device_tom]) == 1
         notification = json.loads(fcm_client.notifications[device_tom][0])
-        assert notification["title"] == ASSIGNED_MANY_PUSH_TITLE
-        assert notification["body"] == MANY_PUSH_BODY
+        assert notification["title"] == ASSIGNMENTS_UPDATED_PUSH
+        assert notification["body"] == ASSIGNMENTS_UPDATED_PUSH
         assert notification["data"]["type"] == FirebaseNotificationType.ASSIGNMENTS_UPDATED
 
         # Nothing changed, so no second push
@@ -1149,8 +1149,8 @@ class TestActivityAssignments(BaseTest):
 
         assert len(fcm_client.notifications[device_tom]) == 1
         notification = json.loads(fcm_client.notifications[device_tom][0])
-        assert notification["title"] == applet_one.activities[0].name
-        assert notification["body"] == REMOVED_PUSH_BODY
+        assert notification["title"] == ASSIGNMENTS_UPDATED_PUSH
+        assert notification["body"] == ASSIGNMENTS_UPDATED_PUSH
 
         # Already removed, so no second push
         response = await client.delete(url, data=assignments.model_dump())

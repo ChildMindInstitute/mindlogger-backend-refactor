@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import Body, Depends
 
+from apps.activity_assignments.constants import ASSIGNMENTS_UPDATED_PUSH
 from apps.activity_assignments.domain.assignments import (
     ActivitiesAssignments,
     ActivitiesAssignmentsCreate,
@@ -26,25 +27,21 @@ from infrastructure.utility.notification_client import FirebaseNotificationType
 
 
 async def _send_push_notifications(
-    session,
-    user_id: uuid.UUID,
-    applet_id: uuid.UUID,
-    assignments: list[ActivityAssignment],
-    is_removal: bool = False,
+    session, user_id: uuid.UUID, applet_id: uuid.UUID, assignments: list[ActivityAssignment]
 ) -> None:
     try:
-        notifications = await ActivityAssignmentService(session).get_push_notifications(
-            applet_id, assignments, is_removal
+        respondent_ids = await ActivityAssignmentService(session).get_push_recipients(assignments)
+        # An empty list would send to every respondent in the applet
+        if not respondent_ids:
+            return
+
+        await AppletService(session, user_id).send_notification_to_applet_respondents(
+            applet_id,
+            ASSIGNMENTS_UPDATED_PUSH,
+            ASSIGNMENTS_UPDATED_PUSH,
+            FirebaseNotificationType.ASSIGNMENTS_UPDATED,
+            respondent_ids=respondent_ids,
         )
-        applet_service = AppletService(session, user_id)
-        for respondent_id, (title, body) in notifications.items():
-            await applet_service.send_notification_to_applet_respondents(
-                applet_id,
-                title,
-                body,
-                FirebaseNotificationType.ASSIGNMENTS_UPDATED,
-                respondent_ids=[respondent_id],
-            )
     except Exception as e:
         # mute error
         logger.exception(str(e))
@@ -129,7 +126,7 @@ async def assignment_delete(
         await CheckAccessService(session, user.id).check_applet_activity_assignment_access(applet_id)
         removed = await ActivityAssignmentService(session).unassign_many(schema.assignments)
 
-    await _send_push_notifications(session, user.id, applet_id, removed, is_removal=True)
+    await _send_push_notifications(session, user.id, applet_id, removed)
 
 
 async def applet_assignments(
