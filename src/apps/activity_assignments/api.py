@@ -7,6 +7,7 @@ from apps.activity_assignments.domain.assignments import (
     ActivitiesAssignmentsCreate,
     ActivitiesAssignmentsDelete,
     ActivitiesAssignmentsWithSubjects,
+    ActivityAssignment,
     ActivityAssignmentsListQueryParams,
 )
 from apps.activity_assignments.service import ActivityAssignmentService
@@ -20,6 +21,33 @@ from apps.users import User
 from apps.workspaces.service.check_access import CheckAccessService
 from infrastructure.database import atomic
 from infrastructure.database.deps import get_session
+from infrastructure.logger import logger
+from infrastructure.utility.notification_client import FirebaseNotificationType
+
+
+async def _send_push_notifications(
+    session,
+    user_id: uuid.UUID,
+    applet_id: uuid.UUID,
+    assignments: list[ActivityAssignment],
+    is_removal: bool = False,
+) -> None:
+    try:
+        notifications = await ActivityAssignmentService(session).get_push_notifications(
+            applet_id, assignments, is_removal
+        )
+        applet_service = AppletService(session, user_id)
+        for respondent_id, (title, body) in notifications.items():
+            await applet_service.send_notification_to_applet_respondents(
+                applet_id,
+                title,
+                body,
+                FirebaseNotificationType.ASSIGNMENTS_UPDATED,
+                respondent_ids=[respondent_id],
+            )
+    except Exception as e:
+        # mute error
+        logger.exception(str(e))
 
 
 async def assignments_create(
@@ -58,6 +86,8 @@ async def assignments_create(
         await service.exist_by_id(applet_id)
         await CheckAccessService(session, user.id).check_applet_activity_assignment_access(applet_id)
         assignments = await ActivityAssignmentService(session).create_many(applet_id, schema.assignments)
+
+    await _send_push_notifications(session, user.id, applet_id, assignments)
 
     return Response(
         result=ActivitiesAssignments(
