@@ -127,7 +127,9 @@ async def assignment_delete(
         service = AppletService(session, user.id)
         await service.exist_by_id(applet_id)
         await CheckAccessService(session, user.id).check_applet_activity_assignment_access(applet_id)
-        await ActivityAssignmentService(session).unassign_many(schema.assignments)
+        removed = await ActivityAssignmentService(session).unassign_many(schema.assignments)
+
+    await _send_push_notifications(session, user.id, applet_id, removed, is_removal=True)
 
 
 async def applet_assignments(
