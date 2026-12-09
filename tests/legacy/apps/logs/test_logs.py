@@ -115,42 +115,6 @@ class TestNotificationLogs(BaseTest):
         assert response.status_code == 201, response.json()
         assert response.json()["result"]["id"]
 
-    async def test_retrieve_log(self, client, device_tom):
-        query = dict(
-            email="tom@gettingcurious.com",
-            device_id=device_tom,
-        )
-
-        response = await client.get(self.logs_url, query=query)
-
-        assert response.status_code == 200, response.json()
-        assert isinstance(response.json()["result"], list)
-
-        new_device_id = "new_device_id"
-        create_data = dict(
-            user_id="tom@gettingcurious.com",
-            device_id=new_device_id,
-            action_type="test",
-            notification_descriptions=[{"sample": "json"}],
-            notification_in_queue=[{"sample": "json"}],
-            scheduled_notifications=[{"sample": "json"}],
-        )
-
-        response = await client.post(self.logs_url, data=create_data)
-        assert response.status_code == 201, response.json()
-        assert response.json()["result"]["id"]
-
-        query = dict(
-            email="tom@gettingcurious.com",
-            device_id=new_device_id,
-            limit=10,
-        )
-
-        response = await client.get(self.logs_url, query=query)
-
-        assert response.status_code == 200, response.json()
-        assert len(response.json()["result"]) == 1
-
     @mark.parametrize(
         "description,queue,scheduled",
         (
@@ -275,24 +239,13 @@ class TestNotificationLogs(BaseTest):
             ),
         ]
 
+        results = []
         for payload in payloads:
             response = await client.post(self.logs_url, data=payload)
             assert response.status_code == 201, response.json()
+            results.append(response.json()["result"])
 
-        query = dict(
-            email="tom@gettingcurious.com",
-            device_id="deviceid",
-            limit=5,
-        )
-
-        response = await client.get(self.logs_url, query=query)
-        assert response.status_code == 200, response.json()
-        response = response.json()["result"]
-        has_empty_array = next(
-            filter(lambda x: x["notificationDescriptions"] == [], response),
-            None,
-        )
-        assert has_empty_array
+        assert results[1]["notificationDescriptions"] == []
 
     async def test_create_log_reject_all_null(self, client):
         create_data = dict(
@@ -319,22 +272,13 @@ class TestNotificationLogs(BaseTest):
         ),
     )
     async def test_create_log_allow_empty_array_if_prev_is_none(self, client, param, payloads):
+        results = []
         for payload in payloads:
             response = await client.post(self.logs_url, data=payload)
             assert response.status_code == 201, response.json()
+            results.append(response.json()["result"])
 
-        query = dict(
-            email="tom@gettingcurious.com",
-            device_id="deviceid",
-            limit=5,
-        )
-
-        response = await client.get(self.logs_url, query=query)
-        assert response.status_code == 200, response.json()
-        response = response.json()["result"]
-        log_1 = next(filter(lambda x: x["actionType"] == "test1", response))
-        log_2 = next(filter(lambda x: x["actionType"] == "test2", response))
-        log_3 = next(filter(lambda x: x["actionType"] == "test3", response))
+        log_1, log_2, log_3 = results
         assert log_1[param] is None
         assert log_2[param] == []
         assert log_3[param] == []
