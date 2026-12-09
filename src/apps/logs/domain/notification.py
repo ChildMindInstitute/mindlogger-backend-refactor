@@ -62,8 +62,9 @@ class NotificationLogCreate(_NotificationLogBase, InternalModel):
 
     @model_validator(mode="after")
     def validate_json_fields(self) -> Self:
-        if not any(
-            [
+        if all(
+            field is None
+            for field in [
                 self.notification_descriptions,
                 self.notification_in_queue,
                 self.scheduled_notifications,
