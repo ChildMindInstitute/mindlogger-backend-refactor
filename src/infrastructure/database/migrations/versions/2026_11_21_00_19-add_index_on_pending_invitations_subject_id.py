@@ -1,7 +1,7 @@
 """Add index on pending invitations subject_id
 
 Revision ID: 1abd40667705
-Revises: 49d5bb028673
+Revises: 8f3c2a1d4b6e
 Create Date: 2026-11-21 00:19:25.025644
 
 """
@@ -11,7 +11,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "1abd40667705"
-down_revision = "49d5bb028673"
+down_revision = "8f3c2a1d4b6e"
 branch_labels = None
 depends_on = None
 
