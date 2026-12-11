@@ -39,7 +39,6 @@ dependencies = [
   "taskiq-redis==1.0.8",
   "typer==0.16.0",
   "uvicorn[standard]==0.38.*",
-  "orjson>=3.11.4",
   "pydantic-extra-types>=2.0",
   "regex>=2025.11.3",
   "httpx2>=2.13.1",
