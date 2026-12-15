@@ -1,6 +1,19 @@
 import datetime
 
-from sqlalchemy import Boolean, Column, Date, ForeignKey, Integer, Interval, String, Text, Time, UniqueConstraint, text
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Date,
+    ForeignKey,
+    Index,
+    Integer,
+    Interval,
+    String,
+    Text,
+    Time,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import ENUM, UUID
 
 from infrastructure.database.base import Base
@@ -36,6 +49,14 @@ class EventSchema(_BaseEventSchema, Base):
 
     applet_id = Column(ForeignKey("applets.id", ondelete="CASCADE"), nullable=False)
     user_id = Column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ix_events_applet_id_user_id",
+            "applet_id",
+            "user_id",
+        ),
+    )
 
 
 class EventHistorySchema(_BaseEventSchema, HistoryAware, Base):
