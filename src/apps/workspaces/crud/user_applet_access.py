@@ -458,18 +458,17 @@ class UserAppletAccessCRUD(BaseCRUD[UserAppletAccessSchema]):
         )
 
         status_invited = UserSchema.id.isnot(None)
-        # Subjects with a pending invitation, joined once instead of checked per row in a correlated subquery
-        pending_subjects = (
-            select(func.cast(InvitationSchema.meta["subject_id"].astext, UUID(as_uuid=True)).label("subject_id"))
+        status_pending = (
+            exists()
             .where(
                 InvitationSchema.status == InvitationStatus.PENDING,
                 InvitationSchema.applet_id.in_(select(workspace_applets_sq)),
                 InvitationSchema.meta.has_key("subject_id"),
+                func.cast(InvitationSchema.meta["subject_id"].astext, UUID(as_uuid=True))
+                == any_(func.array_agg(SubjectSchema.id)),
             )
-            .distinct()
-            .subquery("pending_subjects")
+            .correlate(SubjectSchema)
         )
-        status_pending = func.bool_or(pending_subjects.c.subject_id.isnot(None))
 
         # Roles of the subject's user on the subject's applet, looked up per row by index
         roles_access = aliased(UserAppletAccessSchema)
@@ -582,7 +581,6 @@ class UserAppletAccessCRUD(BaseCRUD[UserAppletAccessSchema]):
             ),
             isouter=True,
         )
-        query = query.join(pending_subjects, pending_subjects.c.subject_id == SubjectSchema.id, isouter=True)
 
         query = query.where(
             has_access,
