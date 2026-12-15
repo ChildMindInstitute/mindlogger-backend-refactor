@@ -3,6 +3,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
+import docker
 import pytest
 import taskiq_fastapi
 from fastapi import FastAPI
@@ -23,6 +24,15 @@ pytest_plugins = [
     "tests.integration.fixtures.testcontainers.redis",
     "tests.integration.fixtures.users",
 ]
+
+
+def pytest_sessionstart(session):
+    # Clean up stale ryuk containers from previous test runs
+    if hasattr(session.config, "workerinput"):  # skip xdist workers
+        return
+    client = docker.from_env()
+    for c in client.containers.list(all=True, filters={"ancestor": "testcontainers/ryuk"}):
+        c.remove(force=True, v=True)
 
 
 @pytest.fixture(scope="session")

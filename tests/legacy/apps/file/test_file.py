@@ -21,7 +21,6 @@ from apps.workspaces.constants import StorageType
 from apps.workspaces.domain.workspace import WorkspaceArbitrary, WorkspaceArbitraryCreate
 from apps.workspaces.errors import AnswerViewAccessDenied
 from apps.workspaces.service.workspace import WorkspaceService
-from config import settings
 from config.cdn import CDNSettings
 from infrastructure.storage.storage_arbitrary import ArbitraryS3StorageClient
 from infrastructure.storage.storage_client import StorageClient
@@ -133,7 +132,6 @@ class TestAnswerActivityItems(BaseTest):
     log_upload_url = "/file/log-file/{device_id}/upload-url"
     presign_url = "/file/{applet_id}/presign"
     log_upload_old_url = "/file/log-file/{device_id}"
-    log_download_url = "/file/log-file/{user_email}/{device_id}"
     log_check_url = "/file/log-file/{device_id}/check"
 
     @pytest.mark.usefixtures("tom_workspace_arbitrary_aws")
@@ -641,78 +639,6 @@ class TestAnswerActivityItems(BaseTest):
         result = resp.json()["result"]
         assert cdn_settings.bucket_answer in result["url"]
         assert tom_workspace_arbitrary_aws.storage_bucket not in result["url"]
-
-    async def test_download_logs__days_in_query_parameters_are_required(
-        self, client: TestClient, device_tom: str, tom: User
-    ):
-        client.login(tom)
-        resp = await client.get(
-            self.log_download_url.format(device_id=device_tom, user_email=tom.email_encrypted),
-        )
-        assert resp.status_code == http.HTTPStatus.UNPROCESSABLE_ENTITY
-        result = resp.json()["result"]
-        assert len(result) == 1
-        assert result[0]["message"] == "Field required"
-        assert result[0]["path"] == ["query", "days"]
-
-    async def test_download_logs__user_is_not_developer(self, client: TestClient, device_tom: str, tom: User):
-        client.login(tom)
-        resp = await client.get(
-            self.log_download_url.format(device_id=device_tom, user_email=tom.email_encrypted),
-            query={"days": 1},
-        )
-        assert resp.status_code == http.HTTPStatus.FORBIDDEN
-        result = resp.json()["result"]
-        assert len(result) == 1
-        assert result[0]["message"] == AccessDeniedError.message
-
-    async def test_download_logs__no_logs_for_user(
-        self, client: TestClient, device_tom: str, tom: User, mocker: MockerFixture
-    ):
-        client.login(tom)
-        tom.email_encrypted = cast(str, tom.email_encrypted)
-        settings.logs.access = tom.email_encrypted
-        mocker.patch("apps.file.services.LogFileService.log_list", return_value=[])
-        resp = await client.get(
-            self.log_download_url.format(device_id=device_tom, user_email=tom.email_encrypted),
-            query={"days": 1},
-        )
-        assert resp.status_code == http.HTTPStatus.OK
-        assert not resp.json()["result"]
-        assert resp.json()["count"] == 0
-
-    async def test_download_logs(self, client: TestClient, device_tom: str, tom: User, mocker: MockerFixture):
-        client.login(tom)
-        tom.email_encrypted = cast(str, tom.email_encrypted)
-        settings.logs.access = tom.email_encrypted
-        mocker.patch("apps.file.services.LogFileService.log_list", return_value=[{"Key": "private-url"}])
-        resp = await client.get(
-            self.log_download_url.format(device_id=device_tom, user_email=tom.email_encrypted),
-            query={"days": 1},
-        )
-        assert resp.status_code == http.HTTPStatus.OK
-        assert resp.json()["result"]
-        assert resp.json()["count"] == 1
-
-    async def test_download_logs__unknown_error(
-        self, client: TestClient, device_tom: str, tom: User, mocker: MockerFixture, caplog: LogCaptureFixture
-    ):
-        client.login(tom)
-        tom.email_encrypted = cast(str, tom.email_encrypted)
-        settings.logs.access = tom.email_encrypted
-        mocker.patch(
-            "apps.file.services.LogFileService.log_list",
-            side_effect=ClientError({"Error": {"Code": "Unknown"}}, "Unknown"),
-        )
-        resp = await client.get(
-            self.log_download_url.format(device_id=device_tom, user_email=tom.email_encrypted),
-            query={"days": 1},
-        )
-        assert resp.status_code == http.HTTPStatus.BAD_REQUEST
-        result = resp.json()["result"]
-        assert len(result) == 1
-        assert result[0]["message"] == SomethingWentWrongError.message
-        # assert len(caplog.messages) == 1
 
     async def test_check_log_exists__no_logs(
         self, client: TestClient, device_tom: str, tom: User, mocker: MockerFixture

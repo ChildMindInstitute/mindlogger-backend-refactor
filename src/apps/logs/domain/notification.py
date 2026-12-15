@@ -4,14 +4,12 @@ import uuid
 from typing import Self
 
 from pydantic import BaseModel, field_validator, model_validator
-from pydantic.types import PositiveInt
 
 from apps.shared.domain import InternalModel, PublicModel
 
 __all__ = [
     "NotificationLogCreate",
     "PublicNotificationLog",
-    "NotificationLogQuery",
 ]
 
 
@@ -19,12 +17,6 @@ class _NotificationLogBase(BaseModel):
     action_type: str
     user_id: str
     device_id: str
-
-
-class NotificationLogQuery(BaseModel):
-    email: str
-    device_id: str
-    limit: PositiveInt = 1
 
 
 class NotificationLogCreate(_NotificationLogBase, InternalModel):
@@ -62,8 +54,9 @@ class NotificationLogCreate(_NotificationLogBase, InternalModel):
 
     @model_validator(mode="after")
     def validate_json_fields(self) -> Self:
-        if not any(
-            [
+        if all(
+            field is None
+            for field in [
                 self.notification_descriptions,
                 self.notification_in_queue,
                 self.scheduled_notifications,

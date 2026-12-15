@@ -20,7 +20,6 @@ class LogFileService:
     BE_LOG_LEVEL = INFO
     METHOD_UPLOAD = "logs-upload"
     METHOD_CHECK = "logs-upload-check"
-    METHOD_DOWNLOAD = "logs-download"
 
     def __init__(self, user_id: uuid.UUID, cdn: StorageClient):
         self.user_id = user_id
@@ -64,18 +63,6 @@ class LogFileService:
         res = await self.apply_filo_stack(res)
         await self.cdn.upload(obj_id, file.file)
         return res
-
-    async def log_list(self, device_id: str, start: datetime.datetime, end: datetime.datetime):
-        def filter_by_interval(file_info: dict) -> bool:
-            date_t = file_info["LastModified"]
-            date_tz = datetime.datetime.fromtimestamp(date_t.timestamp(), tz=pytz.UTC)
-            return start < date_tz < end
-
-        key = self.device_key_prefix(device_id)
-        files = await self.cdn.list_object(key)
-        files = sorted(files, key=lambda item: item["Key"], reverse=True)
-        files = list(filter(filter_by_interval, files))
-        return files
 
     async def check_exist(self, device_id: str, file_names: List[str]) -> list[LogFileExistenceResponse]:
         key = self.device_key_prefix(device_id)
@@ -129,22 +116,6 @@ class LogFileService:
             "userId": str(self.user_id),
             "response": [file.model_dump() for file in files],
             "success": "true" if success else "false",
-            "details": details,
-        }
-        await self.backend_log(self.METHOD_CHECK, row, success)
-
-    async def backend_log_download(
-        self,
-        email: str | None,
-        details: str | None,
-        device_id: str,
-        success: bool,
-    ):
-        row = {
-            "userId": str(self.user_id),
-            "deviceId": device_id,
-            "success": "true" if success else "false",
-            "email": email,
             "details": details,
         }
         await self.backend_log(self.METHOD_CHECK, row, success)

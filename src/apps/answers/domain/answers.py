@@ -608,9 +608,8 @@ class RespondentAnswerDataPublic(UserAnswerDataBase, PublicModel):
         if val := info.data.get("flow_history_id"):
             return val[:36]
 
-    @field_validator("start_datetime", "end_datetime", "scheduled_datetime")
-    @classmethod
-    def convert_to_timestamp(cls, value: datetime.datetime):
+    @field_serializer("start_datetime", "end_datetime", "scheduled_datetime")
+    def convert_to_timestamp(self, value: datetime.datetime | None):
         if value:
             return value.replace(tzinfo=datetime.timezone.utc).timestamp()
         return None

@@ -3,7 +3,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Query
 from sqlalchemy.sql.operators import ColumnOperators
 
 from apps.logs.db.schemas import NotificationLogSchema
-from apps.logs.domain import NotificationLogCreate, NotificationLogQuery, PublicNotificationLog
+from apps.logs.domain import NotificationLogCreate, PublicNotificationLog
 from apps.logs.errors import NotificationLogError
 from infrastructure.database.crud import BaseCRUD
 
@@ -12,23 +12,6 @@ __all__ = ["NotificationLogCRUD"]
 
 class NotificationLogCRUD(BaseCRUD[NotificationLogSchema]):
     schema_class = NotificationLogSchema
-
-    async def filter(self, query_set: NotificationLogQuery, user_id: str) -> list[PublicNotificationLog]:
-        """Return all NotificationLogs where the user and device exists."""
-        query: Query = (
-            select(self.schema_class)
-            .where(
-                self.schema_class.device_id == query_set.device_id,
-                self.schema_class.user_id == user_id,
-            )
-            .order_by(self.schema_class.created_at.desc())
-            .limit(query_set.limit)
-        )
-
-        result = await self._execute(query)
-        logs = result.scalars().all()
-
-        return [PublicNotificationLog.model_validate(log) for log in logs]
 
     async def save(self, schema: NotificationLogCreate, user_id: str) -> PublicNotificationLog:
         """Return NotificationLog instance."""
