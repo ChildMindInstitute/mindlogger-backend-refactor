@@ -431,14 +431,15 @@ class UserAppletAccessCRUD(BaseCRUD[UserAppletAccessSchema]):
         )
 
         # Subjects assigned to the user as reviewer, queried once instead of checked per row in a correlated subquery
+        reviewer_access = aliased(UserAppletAccessSchema)
         assigned_subjects = (
-            select(UserAppletAccessSchema.applet_id, literal_column("val").cast(UUID))
+            select(reviewer_access.applet_id, literal_column("val").cast(UUID))
             .join(
                 func.jsonb_array_elements_text(
                     case(
                         (
-                            func.jsonb_typeof(UserAppletAccessSchema.meta[text("'subjects'")]) == text("'array'"),
-                            UserAppletAccessSchema.meta[text("'subjects'")],
+                            func.jsonb_typeof(reviewer_access.meta[text("'subjects'")]) == text("'array'"),
+                            reviewer_access.meta[text("'subjects'")],
                         ),
                         else_=text("'[]'::jsonb"),
                     )
@@ -446,9 +447,9 @@ class UserAppletAccessCRUD(BaseCRUD[UserAppletAccessSchema]):
                 true(),
             )
             .where(
-                UserAppletAccessSchema.user_id == user_id,
-                UserAppletAccessSchema.role == Role.REVIEWER,
-                UserAppletAccessSchema.soft_exists(),
+                reviewer_access.user_id == user_id,
+                reviewer_access.role == Role.REVIEWER,
+                reviewer_access.soft_exists(),
             )
         )
 
