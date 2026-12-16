@@ -16,6 +16,8 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    true,
+    tuple_,
     update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, UUID, aggregate_order_by, insert
@@ -428,33 +430,39 @@ class UserAppletAccessCRUD(BaseCRUD[UserAppletAccessSchema]):
             .correlate(UserSchema, SubjectSchema)
         )
 
-        assigned_subjects = select(literal_column("val").cast(UUID)).select_from(
-            func.jsonb_array_elements_text(
-                case(
-                    (
-                        func.jsonb_typeof(UserAppletAccessSchema.meta[text("'subjects'")]) == text("'array'"),
-                        UserAppletAccessSchema.meta[text("'subjects'")],
-                    ),
-                    else_=text("'[]'::jsonb"),
-                )
-            ).alias("val")
+        # Subjects assigned to the user as reviewer, queried once instead of checked per row in a correlated subquery
+        reviewer_access = aliased(UserAppletAccessSchema)
+        assigned_subjects = (
+            select(reviewer_access.applet_id, literal_column("val").cast(UUID))
+            .join(
+                func.jsonb_array_elements_text(
+                    case(
+                        (
+                            func.jsonb_typeof(reviewer_access.meta[text("'subjects'")]) == text("'array'"),
+                            reviewer_access.meta[text("'subjects'")],
+                        ),
+                        else_=text("'[]'::jsonb"),
+                    )
+                ).alias("val"),
+                true(),
+            )
+            .where(
+                reviewer_access.user_id == user_id,
+                reviewer_access.role == Role.REVIEWER,
+                reviewer_access.soft_exists(),
+            )
         )
 
-        has_access = (
+        has_access = or_(
             exists()
             .where(
                 UserAppletAccessSchema.applet_id == AppletSchema.id,
                 UserAppletAccessSchema.user_id == user_id,
                 UserAppletAccessSchema.soft_exists(),
-                or_(
-                    UserAppletAccessSchema.role.in_([Role.OWNER, Role.MANAGER, Role.COORDINATOR]),
-                    and_(
-                        UserAppletAccessSchema.role == Role.REVIEWER,
-                        SubjectSchema.id == any_(assigned_subjects.scalar_subquery()),
-                    ),
-                ),
+                UserAppletAccessSchema.role.in_([Role.OWNER, Role.MANAGER, Role.COORDINATOR]),
             )
-            .correlate(AppletSchema, SubjectSchema)
+            .correlate(AppletSchema),
+            tuple_(SubjectSchema.applet_id, SubjectSchema.id).in_(assigned_subjects),
         )
 
         status_invited = UserSchema.id.isnot(None)

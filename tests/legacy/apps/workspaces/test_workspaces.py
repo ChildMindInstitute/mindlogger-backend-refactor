@@ -753,6 +753,33 @@ class TestWorkspaces(BaseTest):
         assert lucy_result_details[0]["teamMemberCanViewData"] is False
         assert tom_result_details[0]["teamMemberCanViewData"] is True
 
+    async def test_get_workspace_applet_respondents_as_reviewer_only(
+        self,
+        session: AsyncSession,
+        client: TestClient,
+        tom: User,
+        tom_applet_one_subject: Subject,
+        bob: User,
+        applet_one_lucy_respondent: AppletFull,
+    ):
+        # Assign bob as a reviewer to tom only
+        await UserAppletAccessService(session, tom.id, applet_one_lucy_respondent.id).add_role(
+            bob.id, Role.REVIEWER, {"subjects": [str(tom_applet_one_subject.id)]}
+        )
+
+        client.login(bob)
+        response = await client.get(
+            self.workspace_applet_respondents_list.format(
+                owner_id=tom.id,
+                applet_id=str(applet_one_lucy_respondent.id),
+            )
+        )
+
+        assert response.status_code == 200, response.json()
+        data = response.json()
+        assert data["count"] == 1
+        assert data["result"][0]["details"][0]["subjectId"] == str(tom_applet_one_subject.id)
+
     async def test_get_workspace_applet_respondents_filters(
         self,
         client,
