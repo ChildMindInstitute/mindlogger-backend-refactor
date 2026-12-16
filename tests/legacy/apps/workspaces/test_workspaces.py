@@ -16,6 +16,9 @@ from apps.applets.domain.applet_full import AppletFull
 from apps.applets.domain.applet_link import CreateAccessLink
 from apps.applets.service.applet import AppletService
 from apps.audit.enums import EventAction, EventOutcome
+from apps.invitations.constants import InvitationStatus
+from apps.invitations.crud import InvitationCRUD
+from apps.invitations.db.schemas import InvitationSchema
 from apps.invitations.domain import InvitationManagersRequest, InvitationRespondentRequest
 from apps.invitations.services import InvitationsService
 from apps.shared.enums import Language
@@ -750,6 +753,33 @@ class TestWorkspaces(BaseTest):
         assert lucy_result_details[0]["teamMemberCanViewData"] is False
         assert tom_result_details[0]["teamMemberCanViewData"] is True
 
+    async def test_get_workspace_applet_respondents_as_reviewer_only(
+        self,
+        session: AsyncSession,
+        client: TestClient,
+        tom: User,
+        tom_applet_one_subject: Subject,
+        bob: User,
+        applet_one_lucy_respondent: AppletFull,
+    ):
+        # Assign bob as a reviewer to tom only
+        await UserAppletAccessService(session, tom.id, applet_one_lucy_respondent.id).add_role(
+            bob.id, Role.REVIEWER, {"subjects": [str(tom_applet_one_subject.id)]}
+        )
+
+        client.login(bob)
+        response = await client.get(
+            self.workspace_applet_respondents_list.format(
+                owner_id=tom.id,
+                applet_id=str(applet_one_lucy_respondent.id),
+            )
+        )
+
+        assert response.status_code == 200, response.json()
+        data = response.json()
+        assert data["count"] == 1
+        assert data["result"][0]["details"][0]["subjectId"] == str(tom_applet_one_subject.id)
+
     async def test_get_workspace_applet_respondents_filters(
         self,
         client,
@@ -1469,6 +1499,7 @@ class TestWorkspaces(BaseTest):
     async def test_workspace_respondent_status(
         self,
         client,
+        session: AsyncSession,
         tom: User,
         user: User,
         lucy: User,
@@ -1478,6 +1509,18 @@ class TestWorkspaces(BaseTest):
         applet_one_user_respondent,  # another one respondent
         applet_one_shell_has_pending_invitation,  # pending
     ):
+        # Second pending invitation for same subject should not list subject twice
+        await InvitationCRUD(session).save(
+            InvitationSchema(
+                email="second-invite@example.com",
+                applet_id=applet_one.id,
+                role=Role.RESPONDENT,
+                key=uuid.uuid4(),
+                invitor_id=tom.id,
+                status=InvitationStatus.PENDING,
+                meta={"subject_id": str(applet_one_shell_has_pending_invitation.id)},
+            )
+        )
         client.login(tom)
         result = await client.get(self.workspace_respondents_url.format(owner_id=tom.id))
         assert result.status_code == http.HTTPStatus.OK

@@ -16,12 +16,14 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    true,
+    tuple_,
     update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, UUID, aggregate_order_by, insert
 from sqlalchemy.engine import Result
 from sqlalchemy.exc import NoResultFound
-from sqlalchemy.orm import Query
+from sqlalchemy.orm import Query, aliased
 from sqlalchemy.sql.functions import count
 from sqlalchemy_utils import StringEncryptedType
 
@@ -428,38 +430,44 @@ class UserAppletAccessCRUD(BaseCRUD[UserAppletAccessSchema]):
             .correlate(UserSchema, SubjectSchema)
         )
 
-        assigned_subjects = select(literal_column("val").cast(UUID)).select_from(
-            func.jsonb_array_elements_text(
-                case(
-                    (
-                        func.jsonb_typeof(UserAppletAccessSchema.meta[text("'subjects'")]) == text("'array'"),
-                        UserAppletAccessSchema.meta[text("'subjects'")],
-                    ),
-                    else_=text("'[]'::jsonb"),
-                )
-            ).alias("val")
+        # Subjects assigned to the user as reviewer, queried once instead of checked per row in a correlated subquery
+        reviewer_access = aliased(UserAppletAccessSchema)
+        assigned_subjects = (
+            select(reviewer_access.applet_id, literal_column("val").cast(UUID))
+            .join(
+                func.jsonb_array_elements_text(
+                    case(
+                        (
+                            func.jsonb_typeof(reviewer_access.meta[text("'subjects'")]) == text("'array'"),
+                            reviewer_access.meta[text("'subjects'")],
+                        ),
+                        else_=text("'[]'::jsonb"),
+                    )
+                ).alias("val"),
+                true(),
+            )
+            .where(
+                reviewer_access.user_id == user_id,
+                reviewer_access.role == Role.REVIEWER,
+                reviewer_access.soft_exists(),
+            )
         )
 
-        has_access = (
+        has_access = or_(
             exists()
             .where(
                 UserAppletAccessSchema.applet_id == AppletSchema.id,
                 UserAppletAccessSchema.user_id == user_id,
                 UserAppletAccessSchema.soft_exists(),
-                or_(
-                    UserAppletAccessSchema.role.in_([Role.OWNER, Role.MANAGER, Role.COORDINATOR]),
-                    and_(
-                        UserAppletAccessSchema.role == Role.REVIEWER,
-                        SubjectSchema.id == any_(assigned_subjects.scalar_subquery()),
-                    ),
-                ),
+                UserAppletAccessSchema.role.in_([Role.OWNER, Role.MANAGER, Role.COORDINATOR]),
             )
-            .correlate(AppletSchema, SubjectSchema)
+            .correlate(AppletSchema),
+            tuple_(SubjectSchema.applet_id, SubjectSchema.id).in_(assigned_subjects),
         )
 
         status_invited = UserSchema.id.isnot(None)
         status_pending = (
-            select(InvitationSchema.id)
+            exists()
             .where(
                 InvitationSchema.status == InvitationStatus.PENDING,
                 InvitationSchema.applet_id.in_(select(workspace_applets_sq)),
@@ -467,32 +475,35 @@ class UserAppletAccessCRUD(BaseCRUD[UserAppletAccessSchema]):
                 func.cast(InvitationSchema.meta["subject_id"].astext, UUID(as_uuid=True))
                 == any_(func.array_agg(SubjectSchema.id)),
             )
-            .exists()
+            .correlate(SubjectSchema)
         )
 
-        # Subquery to get the list of roles for each user and applet
-        roles_subquery = (
+        # Roles of the subject's user on the subject's applet, looked up per row by index
+        roles_access = aliased(UserAppletAccessSchema)
+        roles = (
             select(
-                UserAppletAccessSchema.user_id,
-                UserAppletAccessSchema.applet_id,
                 func.array_agg(
                     aggregate_order_by(
-                        UserAppletAccessSchema.role,
+                        roles_access.role,
                         case(
-                            (UserAppletAccessSchema.role == Role.OWNER, 1),
-                            (UserAppletAccessSchema.role == Role.MANAGER, 2),
-                            (UserAppletAccessSchema.role == Role.COORDINATOR, 3),
-                            (UserAppletAccessSchema.role == Role.EDITOR, 4),
-                            (UserAppletAccessSchema.role == Role.REVIEWER, 5),
-                            (UserAppletAccessSchema.role == Role.RESPONDENT, 6),
+                            (roles_access.role == Role.OWNER, 1),
+                            (roles_access.role == Role.MANAGER, 2),
+                            (roles_access.role == Role.COORDINATOR, 3),
+                            (roles_access.role == Role.EDITOR, 4),
+                            (roles_access.role == Role.REVIEWER, 5),
+                            (roles_access.role == Role.RESPONDENT, 6),
                             else_=10,
                         ).asc(),
                     )
-                ).label("roles"),
+                )
             )
-            .where(UserAppletAccessSchema.soft_exists())
-            .group_by(UserAppletAccessSchema.applet_id, UserAppletAccessSchema.user_id)
-            .subquery()
+            .where(
+                roles_access.user_id == SubjectSchema.user_id,
+                roles_access.applet_id == SubjectSchema.applet_id,
+                roles_access.soft_exists(),
+            )
+            .correlate(SubjectSchema)
+            .scalar_subquery()
         )
 
         query: Query = select(
@@ -561,7 +572,7 @@ class UserAppletAccessCRUD(BaseCRUD[UserAppletAccessSchema]):
                     text("'subject_is_deleted'"),
                     SubjectSchema.is_deleted,
                     text("'roles'"),
-                    func.coalesce(roles_subquery.c.roles, []),
+                    func.coalesce(roles, []),
                 )
             ).label("details"),
         )
@@ -575,14 +586,6 @@ class UserAppletAccessCRUD(BaseCRUD[UserAppletAccessSchema]):
                 UserAppletAccessSchema.applet_id == SubjectSchema.applet_id,
                 UserAppletAccessSchema.user_id == SubjectSchema.user_id,
                 UserAppletAccessSchema.role == Role.RESPONDENT,
-            ),
-            isouter=True,
-        )
-        query = query.join(
-            roles_subquery,
-            and_(
-                roles_subquery.c.user_id == SubjectSchema.user_id,
-                roles_subquery.c.applet_id == SubjectSchema.applet_id,
             ),
             isouter=True,
         )
