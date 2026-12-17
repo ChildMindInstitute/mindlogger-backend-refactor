@@ -2,11 +2,13 @@ import uuid
 
 from fastapi import Body, Depends
 
+from apps.activity_assignments.constants import ASSIGNMENTS_UPDATED_PUSH
 from apps.activity_assignments.domain.assignments import (
     ActivitiesAssignments,
     ActivitiesAssignmentsCreate,
     ActivitiesAssignmentsDelete,
     ActivitiesAssignmentsWithSubjects,
+    ActivityAssignment,
     ActivityAssignmentsListQueryParams,
 )
 from apps.activity_assignments.service import ActivityAssignmentService
@@ -20,6 +22,29 @@ from apps.users import User
 from apps.workspaces.service.check_access import CheckAccessService
 from infrastructure.database import atomic
 from infrastructure.database.deps import get_session
+from infrastructure.logger import logger
+from infrastructure.utility.notification_client import FirebaseNotificationType
+
+
+async def _send_push_notifications(
+    session, user_id: uuid.UUID, applet_id: uuid.UUID, assignments: list[ActivityAssignment]
+) -> None:
+    try:
+        respondent_ids = await ActivityAssignmentService(session).get_push_recipients(assignments)
+        # An empty list would send to every respondent in the applet
+        if not respondent_ids:
+            return
+
+        await AppletService(session, user_id).send_notification_to_applet_respondents(
+            applet_id,
+            ASSIGNMENTS_UPDATED_PUSH,
+            ASSIGNMENTS_UPDATED_PUSH,
+            FirebaseNotificationType.ASSIGNMENTS_UPDATED,
+            respondent_ids=respondent_ids,
+        )
+    except Exception as e:
+        # mute error
+        logger.exception(str(e))
 
 
 async def assignments_create(
@@ -59,6 +84,8 @@ async def assignments_create(
         await CheckAccessService(session, user.id).check_applet_activity_assignment_access(applet_id)
         assignments = await ActivityAssignmentService(session).create_many(applet_id, schema.assignments)
 
+    await _send_push_notifications(session, user.id, applet_id, assignments)
+
     return Response(
         result=ActivitiesAssignments(
             applet_id=applet_id,
@@ -97,7 +124,9 @@ async def assignment_delete(
         service = AppletService(session, user.id)
         await service.exist_by_id(applet_id)
         await CheckAccessService(session, user.id).check_applet_activity_assignment_access(applet_id)
-        await ActivityAssignmentService(session).unassign_many(schema.assignments)
+        removed = await ActivityAssignmentService(session).unassign_many(schema.assignments)
+
+    await _send_push_notifications(session, user.id, applet_id, removed)
 
 
 async def applet_assignments(

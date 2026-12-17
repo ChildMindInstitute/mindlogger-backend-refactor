@@ -1,4 +1,5 @@
 import http
+import json
 import re
 import uuid
 
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.legacy.base import BaseTest
 from tests.legacy.client import TestClient
 
+from apps.activity_assignments.constants import ASSIGNMENTS_UPDATED_PUSH
 from apps.activity_assignments.db.schemas import ActivityAssigmentSchema
 from apps.activity_assignments.domain.assignments import (
     ActivitiesAssignmentsCreate,
@@ -28,6 +30,7 @@ from apps.subjects.domain import Subject, SubjectCreate, SubjectFull
 from apps.subjects.services import SubjectsService
 from apps.users import User
 from apps.workspaces.db.schemas import UserAppletAccessSchema
+from infrastructure.utility.notification_client import FCMNotificationTest, FirebaseNotificationType
 
 
 @pytest.fixture
@@ -315,6 +318,49 @@ class TestActivityAssignments(BaseTest):
         assert assignment["respondentSubjectId"] == str(tom_applet_one_subject.id)
         assert assignment["targetSubjectId"] == str(lucy_applet_one_subject.id)
         assert assignment["activityFlowId"] == str(applet_one_with_flow.activity_flows[0].id)
+
+    async def test_create_assignments_sends_push_notification(
+        self,
+        client: TestClient,
+        applet_one_with_flow: AppletFull,
+        tom: User,
+        lucy_applet_one_subject: SubjectFull,
+        tom_applet_one_subject: SubjectFull,
+        device_tom: str,
+        fcm_client: FCMNotificationTest,
+    ):
+        client.login(tom)
+
+        assignments_create = ActivitiesAssignmentsCreate(
+            assignments=[
+                ActivityAssignmentCreate(
+                    activity_id=applet_one_with_flow.activities[0].id,
+                    respondent_subject_id=tom_applet_one_subject.id,
+                    target_subject_id=tom_applet_one_subject.id,
+                ),
+                ActivityAssignmentCreate(
+                    activity_flow_id=applet_one_with_flow.activity_flows[0].id,
+                    respondent_subject_id=tom_applet_one_subject.id,
+                    target_subject_id=lucy_applet_one_subject.id,
+                ),
+            ]
+        )
+        url = self.activities_assignments_applet.format(applet_id=applet_one_with_flow.id)
+
+        response = await client.post(url, data=assignments_create)
+        assert response.status_code == http.HTTPStatus.CREATED, response.json()
+
+        # One push for both assignments
+        assert len(fcm_client.notifications[device_tom]) == 1
+        notification = json.loads(fcm_client.notifications[device_tom][0])
+        assert notification["title"] == ASSIGNMENTS_UPDATED_PUSH
+        assert notification["body"] == ASSIGNMENTS_UPDATED_PUSH
+        assert notification["data"]["type"] == FirebaseNotificationType.ASSIGNMENTS_UPDATED
+
+        # Nothing changed, so no second push
+        response = await client.post(url, data=assignments_create)
+        assert response.status_code == http.HTTPStatus.CREATED, response.json()
+        assert len(fcm_client.notifications[device_tom]) == 1
 
     async def test_create_assignment_fail_wrong_flow(
         self, client: TestClient, applet_one: AppletFull, tom: User, tom_applet_one_subject: SubjectFull
@@ -1197,6 +1243,44 @@ class TestActivityAssignments(BaseTest):
         assert model.respondent_subject_id == subject_id
         assert model.target_subject_id == target_id
         assert model.is_deleted is True
+
+    async def test_unassign_sends_push_notification(
+        self,
+        client: TestClient,
+        applet_one: AppletFull,
+        tom: User,
+        tom_applet_one_subject: SubjectFull,
+        device_tom: str,
+        fcm_client: FCMNotificationTest,
+    ):
+        client.login(tom)
+        assignments = ActivitiesAssignmentsCreate(
+            assignments=[
+                ActivityAssignmentCreate(
+                    activity_id=applet_one.activities[0].id,
+                    respondent_subject_id=tom_applet_one_subject.id,
+                    target_subject_id=tom_applet_one_subject.id,
+                )
+            ]
+        )
+        url = self.activities_assign_unassign_applet.format(applet_id=applet_one.id)
+
+        response = await client.post(url, data=assignments)
+        assert response.status_code == http.HTTPStatus.CREATED, response.json()
+        fcm_client.notifications.clear()
+
+        response = await client.delete(url, data=assignments.model_dump())
+        assert response.status_code == http.HTTPStatus.NO_CONTENT
+
+        assert len(fcm_client.notifications[device_tom]) == 1
+        notification = json.loads(fcm_client.notifications[device_tom][0])
+        assert notification["title"] == ASSIGNMENTS_UPDATED_PUSH
+        assert notification["body"] == ASSIGNMENTS_UPDATED_PUSH
+
+        # Already removed, so no second push
+        response = await client.delete(url, data=assignments.model_dump())
+        assert response.status_code == http.HTTPStatus.NO_CONTENT
+        assert len(fcm_client.notifications[device_tom]) == 1
 
     async def test_unassign_no_effect_with_wrong_activity(
         self,
