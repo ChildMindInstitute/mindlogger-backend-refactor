@@ -19,6 +19,13 @@ from apps.schedule.errors import (
 # ISO weekdays of the WEEKDAYS periodicity
 WORKING_DAYS = [1, 2, 3, 4, 5]
 
+
+def wall_clock(value: time) -> time:
+    """The time of day without its offset. Callers mix naive and UTC-aware times (the seed config does), and
+    Python refuses to order the two; the column stores the wall-clock time either way."""
+    return value.replace(tzinfo=None)
+
+
 # The longest window, in days after the day it opens (the admin's "Days after start" field offers 0 to 30).
 MAX_LENGTH_DAYS = 30
 

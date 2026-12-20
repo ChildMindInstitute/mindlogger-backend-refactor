@@ -5,7 +5,13 @@ from typing import Annotated, Self
 from pydantic import Field, NonNegativeInt, model_validator
 
 from apps.schedule.domain.constants import AvailabilityType, EventType, PeriodicityType, TimerType
-from apps.schedule.domain.schedule.base import WORKING_DAYS, BaseEvent, BaseNotificationSetting, BaseReminderSetting
+from apps.schedule.domain.schedule.base import (
+    WORKING_DAYS,
+    BaseEvent,
+    BaseNotificationSetting,
+    BaseReminderSetting,
+    wall_clock,
+)
 from apps.schedule.domain.schedule.public import (
     EventAvailabilityDto,
     HourMinute,
@@ -76,7 +82,7 @@ class EventCreate(BaseEvent, InternalModel):
             and self.start_time
             and self.end_time
         ):
-            self.length_days = 1 if self.end_time < self.start_time else 0
+            self.length_days = 1 if wall_clock(self.end_time) < wall_clock(self.start_time) else 0
         if self.weekdays is None:
             if self.periodicity == PeriodicityType.WEEKLY and self.selected_date:
                 self.weekdays = [self.selected_date.isoweekday()]

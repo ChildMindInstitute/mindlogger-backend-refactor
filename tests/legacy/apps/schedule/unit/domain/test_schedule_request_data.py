@@ -6,7 +6,7 @@ import pytest
 from pytest import FixtureRequest
 
 from apps.schedule import errors
-from apps.schedule.domain.constants import NotificationTriggerType, PeriodicityType, TimerType
+from apps.schedule.domain.constants import EventType, NotificationTriggerType, PeriodicityType, TimerType
 from apps.schedule.domain.schedule import (
     EventRequest,
     HourMinute,
@@ -15,6 +15,7 @@ from apps.schedule.domain.schedule import (
     PeriodicityRequest,
     ReminderSettingRequest,
 )
+from apps.schedule.domain.schedule.internal import EventCreate
 from apps.shared.exception import FieldError
 
 
@@ -577,3 +578,33 @@ def test_event_cross_day_with_reminder_notification__at_time_not_in_between_star
     data["notification"]["reminder"]["reminder_time"] = str(out_of_range_time)
     with pytest.raises(errors.UnavailableActivityOrFlowError):
         EventRequest(**data)
+
+
+@pytest.mark.parametrize(
+    "start_time, end_time, length_days",
+    (
+        # The seed config sends a naive start and a UTC-aware end; Python refuses to order the two.
+        (datetime.time(0, 0), datetime.time(23, 59, tzinfo=datetime.UTC), 0),
+        (datetime.time(22, 0), datetime.time(6, 0, tzinfo=datetime.UTC), 1),
+        (datetime.time(9, 0, tzinfo=datetime.UTC), datetime.time(10, 0), 0),
+    ),
+)
+def test_event_mixed_naive_and_aware_times_derive_length_days(
+    event_daily_data: EventRequest, start_time: datetime.time, end_time: datetime.time, length_days: int
+):
+    data = event_daily_data.model_dump()
+    data.update(start_time=start_time, end_time=end_time)
+    assert EventRequest(**data).effective_length_days == length_days
+    # the explicit-length paths order the times too
+    assert EventRequest(**{**data, "length_days": length_days}).effective_length_days == length_days
+
+    written = EventCreate(
+        applet_id=uuid.uuid4(),
+        periodicity=PeriodicityType.DAILY,
+        start_time=start_time,
+        end_time=end_time,
+        timer_type=TimerType.NOT_SET,
+        event_type=EventType.ACTIVITY,
+        activity_id=uuid.uuid4(),
+    )
+    assert written.length_days == length_days

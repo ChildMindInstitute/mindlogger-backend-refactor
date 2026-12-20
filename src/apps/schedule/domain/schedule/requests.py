@@ -5,7 +5,13 @@ from typing import Annotated, Self, cast
 from pydantic import Field, field_validator, model_validator
 
 from apps.schedule.domain.constants import NotificationTriggerType, PeriodicityType
-from apps.schedule.domain.schedule.base import BaseEvent, BaseNotificationSetting, BasePeriodicity, BaseReminderSetting
+from apps.schedule.domain.schedule.base import (
+    BaseEvent,
+    BaseNotificationSetting,
+    BasePeriodicity,
+    BaseReminderSetting,
+    wall_clock,
+)
 from apps.schedule.errors import (
     ActivityOrFlowRequiredError,
     ExtendedScheduleNotEnabledError,
@@ -74,7 +80,7 @@ class EventUpdateRequest(BaseEvent, InternalModel):
             if self.length_days is None:
                 if start_time == end_time:
                     raise StartEndTimeEqualError()
-            elif self.length_days == 0 and end_time <= start_time:
+            elif self.length_days == 0 and wall_clock(end_time) <= wall_clock(start_time):
                 raise SameDayWindowTimesError()
             length_days = cast(int, self.effective_length_days)
 
@@ -82,7 +88,7 @@ class EventUpdateRequest(BaseEvent, InternalModel):
                 raise ExtendedScheduleNotEnabledError()
 
             # A window of 24 hours or more covers every time of day, so any notification time falls inside it.
-            covers_whole_day = length_days > 1 or (length_days == 1 and end_time >= start_time)
+            covers_whole_day = length_days > 1 or (length_days == 1 and wall_clock(end_time) >= wall_clock(start_time))
 
             # validate notification time
             if self.notification and not covers_whole_day:
@@ -148,7 +154,7 @@ class EventUpdateRequest(BaseEvent, InternalModel):
             return self.length_days
         if not self.start_time or not self.end_time:
             return None
-        return 1 if self.end_time < self.start_time else 0
+        return 1 if wall_clock(self.end_time) < wall_clock(self.start_time) else 0
 
 
 class EventRequest(EventUpdateRequest):

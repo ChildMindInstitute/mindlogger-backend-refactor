@@ -930,9 +930,11 @@ class TestAnswerActivityItems(BaseTest):
             "localEndTime",
             "startTime",
             "endTime",
+            "scheduledTime",
             "isFlowCompleted",
             "activityFlowOrder",
         }
+        assert activity_answer_data["scheduledTime"] is None  # the fixture's answer was sent with no scheduled time
         assert activity_answer_data["answerId"] == str(answer_arbitrary.id)
         assert activity_answer_data["version"] == answer_arbitrary.version
         assert activity_answer_data["localEndTime"] == str(answer_create.answer.local_end_time)
