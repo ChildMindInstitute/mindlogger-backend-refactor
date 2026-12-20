@@ -1,6 +1,7 @@
 import asyncio
 import uuid
 from datetime import date
+from typing import TypeVar
 
 from apps.activities.crud import ActivitiesCRUD
 from apps.activity_flows.crud import FlowsCRUD
@@ -13,6 +14,7 @@ from apps.schedule.crud.user_device_events_history import UserDeviceEventsHistor
 from apps.schedule.db.schemas import EventSchema, NotificationSchema
 from apps.schedule.domain.constants import DefaultEvent, EventType, PeriodicityType
 from apps.schedule.domain.schedule import BaseEvent
+from apps.schedule.domain.schedule.compat import local_now, needs_old_shape, old_shape
 from apps.schedule.domain.schedule.internal import (
     Event,
     EventCreate,
@@ -44,6 +46,9 @@ from apps.shared.query_params import QueryParams
 from apps.users.cruds.user import UsersCRUD
 from apps.users.errors import UserNotFound
 from apps.workspaces.domain.constants import Role
+from config import settings
+
+_Events = TypeVar("_Events", list[PublicEventByUser], PublicEventByUser)
 
 __all__ = ["ScheduleService"]
 
@@ -240,7 +245,9 @@ class ScheduleService:
 
         return events
 
-    async def get_public_all_schedules(self, key: uuid.UUID) -> PublicEventByUser:
+    async def get_public_all_schedules(
+        self, key: uuid.UUID, app_version: str | None = None, time_zone: str | None = None
+    ) -> PublicEventByUser:
         # Check if applet exists by link key
         applet_id = await self._validate_public_applet(key)
 
@@ -286,7 +293,7 @@ class ScheduleService:
             ],
         )
 
-        return events
+        return _for_client(events, app_version, time_zone)
 
     async def delete_all_schedules(self, applet_id: uuid.UUID):
         """Delete all default events"""
@@ -661,7 +668,9 @@ class ScheduleService:
                 respondent_id=respondent_id,
             )
 
-    async def get_events_by_user(self, user_id: uuid.UUID) -> list[PublicEventByUser]:
+    async def get_events_by_user(
+        self, user_id: uuid.UUID, app_version: str | None = None, time_zone: str | None = None
+    ) -> list[PublicEventByUser]:
         """Get all events for user in applets that user is respondent."""
         applets = await AppletsCRUD(self.session).get_applets_by_roles(
             user_id=user_id,
@@ -704,7 +713,7 @@ class ScheduleService:
                 )
             )
 
-        return events
+        return _for_client(events, app_version, time_zone)
 
     async def get_upcoming_events_by_user(
         self,
@@ -769,7 +778,7 @@ class ScheduleService:
                     time_zone=time_zone,
                 )
 
-        return events
+        return _for_client(events, app_version, time_zone)
 
     @staticmethod
     def _sum_applets_events_map(m1: dict, m2: dict):
@@ -781,7 +790,13 @@ class ScheduleService:
             result[k] += v
         return result
 
-    async def get_events_by_user_and_applet(self, user_id: uuid.UUID, applet_id: uuid.UUID) -> PublicEventByUser:
+    async def get_events_by_user_and_applet(
+        self,
+        user_id: uuid.UUID,
+        applet_id: uuid.UUID,
+        app_version: str | None = None,
+        time_zone: str | None = None,
+    ) -> PublicEventByUser:
         """Get all events for user in applet."""
 
         # Check if applet exists
@@ -822,7 +837,7 @@ class ScheduleService:
             ],
         )
 
-        return events
+        return _for_client(events, app_version, time_zone)
 
     async def count_events_by_user(self, user_id: uuid.UUID) -> int:
         """Count all events for user in applets that user is respondent."""
@@ -992,3 +1007,14 @@ class ScheduleService:
     async def get_default_respondents(self, applet_id: uuid.UUID) -> list[uuid.UUID]:
         default_respondents = await EventCRUD(self.session).get_default_schedule_user_ids_by_applet_id(applet_id)
         return default_respondents
+
+
+def _for_client(events: _Events, app_version: str | None, time_zone: str | None) -> _Events:
+    """Events as this client can read them: an app below the configured version gets schedules it would misread
+    in the old shape (see compat)."""
+    if not needs_old_shape(app_version, settings.schedule.min_app_version_extended):
+        return events
+    now = local_now(time_zone)
+    for by_applet in events if isinstance(events, list) else [events]:
+        by_applet.events = [old_shape(event, now) for event in by_applet.events or []]
+    return events

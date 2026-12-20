@@ -35,6 +35,7 @@ from apps.schedule.errors import (
     AccessDeniedToApplet,
     ActivityOrFlowNotFoundError,
     EventAlwaysAvailableExistsError,
+    ExtendedScheduleNotEnabledError,
     StartEndTimeEqualError,
 )
 from apps.schedule.service.schedule import ScheduleService
@@ -45,6 +46,7 @@ from apps.users.errors import UserNotFound
 from apps.users.services.user_device import UserDeviceService
 from apps.workspaces.domain.constants import Role
 from apps.workspaces.service.user_applet_access import UserAppletAccessService
+from config import settings
 from infrastructure.utility.notification_client import FCMNotificationTest
 
 
@@ -1437,3 +1439,65 @@ class TestSchedule:
         result = resp.json()["result"]
         assert len(result) == 1
         assert result[0]["message"] == UserNotFound.message
+
+    async def test_schedule_create_old_payload_is_stored_with_the_new_fields_derived(
+        self, client: TestClient, applet: AppletFull, event_daily_data: EventRequest, user: User
+    ):
+        client.login(user)
+        data = event_daily_data.model_dump()
+        data["start_time"], data["end_time"] = datetime.time(22, 0), datetime.time(6, 0)
+        response = await client.post(self.schedule_url.format(applet_id=applet.id), data=data)
+        assert response.status_code == http.HTTPStatus.CREATED
+        event = response.json()["result"]
+        assert event["lengthDays"] == 1
+        assert event["periodicity"]["interval"] == 1
+        assert event["periodicity"]["weekdays"] is None
+
+    async def test_schedule_create_extended_shape_is_refused_while_disabled(
+        self, client: TestClient, applet: AppletFull, event_daily_data: EventRequest, user: User
+    ):
+        client.login(user)
+        data = event_daily_data.model_dump()
+        data["length_days"] = 3
+        response = await client.post(self.schedule_url.format(applet_id=applet.id), data=data)
+        assert response.status_code == http.HTTPStatus.UNPROCESSABLE_ENTITY
+        assert response.json()["result"][0]["message"] == ExtendedScheduleNotEnabledError.message
+
+    async def test_respondent_schedules_old_app_gets_the_extended_shape_as_its_next_window(
+        self,
+        client: TestClient,
+        applet: AppletFull,
+        event_daily_data: EventRequest,
+        user: User,
+        mocker: MockerFixture,
+    ):
+        mocker.patch.object(settings.schedule, "extended_shapes", True)
+        mocker.patch.object(settings.schedule, "min_app_version_extended", "2.1.0")
+        client.login(user)
+        data = event_daily_data.model_dump()
+        data["periodicity"]["end_date"] = None
+        data["start_time"], data["end_time"], data["length_days"] = datetime.time(7, 30), datetime.time(8, 0), 2
+        response = await client.post(self.schedule_url.format(applet_id=applet.id), data=data)
+        assert response.status_code == http.HTTPStatus.CREATED
+        event_id = response.json()["result"]["id"]
+
+        def availability(response) -> tuple[dict, str | None]:
+            events = [e for e in response.json()["result"][0]["events"] if e["id"] == event_id]
+            assert len(events) == 1
+            return events[0]["availability"], events[0]["selectedDate"]
+
+        current, _ = availability(
+            await client.get(self.respondent_schedules_user_two_weeks_url, headers={"App-Version": "2.1.0"})
+        )
+        assert (current["periodicityType"], current["lengthDays"]) == ("DAILY", 2)
+
+        unversioned, _ = availability(await client.get(self.respondent_schedules_user_two_weeks_url))
+        assert unversioned == current
+
+        old, selected_date = availability(
+            await client.get(self.respondent_schedules_user_two_weeks_url, headers={"App-Version": "2.0.9"})
+        )
+        assert old["periodicityType"] == "ONCE"
+        assert (old["timeFrom"], old["timeTo"]) == ({"hours": 7, "minutes": 30}, {"hours": 23, "minutes": 59})
+        assert (old["startDate"], old["endDate"], old["lengthDays"]) == (None, None, 0)
+        assert selected_date is not None
