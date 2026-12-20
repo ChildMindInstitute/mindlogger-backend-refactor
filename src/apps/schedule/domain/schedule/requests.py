@@ -138,7 +138,6 @@ class EventUpdateRequest(BaseEvent, InternalModel):
 
         return self
 
-
     @property
     def effective_length_days(self) -> int | None:
         """length_days as sent, or derived the way older clients mean it: an earlier end time is the next day.
