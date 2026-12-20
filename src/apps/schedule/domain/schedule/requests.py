@@ -8,12 +8,15 @@ from apps.schedule.domain.constants import NotificationTriggerType, PeriodicityT
 from apps.schedule.domain.schedule.base import BaseEvent, BaseNotificationSetting, BasePeriodicity, BaseReminderSetting
 from apps.schedule.errors import (
     ActivityOrFlowRequiredError,
+    ExtendedScheduleNotEnabledError,
     OneTimeCompletionCaseError,
+    SameDayWindowTimesError,
     StartEndTimeAccessBeforeScheduleCaseError,
     StartEndTimeEqualError,
     UnavailableActivityOrFlowError,
 )
 from apps.shared.domain import InternalModel, PublicModel
+from config import settings
 
 __all__ = [
     "EventRequest",
@@ -68,8 +71,21 @@ class EventUpdateRequest(BaseEvent, InternalModel):
             if not start_time or not end_time or not isinstance(self.access_before_schedule, bool):
                 raise StartEndTimeAccessBeforeScheduleCaseError()
 
+            if self.length_days is None:
+                if start_time == end_time:
+                    raise StartEndTimeEqualError()
+            elif self.length_days == 0 and end_time <= start_time:
+                raise SameDayWindowTimesError()
+            length_days = cast(int, self.effective_length_days)
+
+            if (length_days > 1 or self.periodicity.is_extended) and not settings.schedule.extended_shapes:
+                raise ExtendedScheduleNotEnabledError()
+
+            # A window of 24 hours or more covers every time of day, so any notification time falls inside it.
+            covers_whole_day = length_days > 1 or (length_days == 1 and end_time >= start_time)
+
             # validate notification time
-            if self.notification:
+            if self.notification and not covers_whole_day:
                 if self.notification.notifications:
                     for notification in self.notification.notifications:
                         # keep same logic if the event is not cross-day
@@ -116,11 +132,24 @@ class EventUpdateRequest(BaseEvent, InternalModel):
                     else:
                         if reminder.reminder_time < start_time and reminder.reminder_time > end_time:
                             raise UnavailableActivityOrFlowError()
-
-        if start_time == end_time:
+        elif start_time == end_time:
+            # Unchanged for AlwaysAvailable: equal times (both unset included) are refused, as before.
             raise StartEndTimeEqualError()
 
         return self
+
+
+    @property
+    def effective_length_days(self) -> int | None:
+        """length_days as sent, or derived the way older clients mean it: an earlier end time is the next day.
+
+        Not written back to the model, so editing start_time or end_time later can't leave a stale value behind.
+        """
+        if self.length_days is not None or self.periodicity.type == PeriodicityType.ALWAYS:
+            return self.length_days
+        if not self.start_time or not self.end_time:
+            return None
+        return 1 if self.end_time < self.start_time else 0
 
 
 class EventRequest(EventUpdateRequest):

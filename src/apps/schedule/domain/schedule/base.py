@@ -7,9 +7,20 @@ from apps.schedule.domain.constants import NotificationTriggerType, PeriodicityT
 from apps.schedule.errors import (
     AtTimeFieldRequiredError,
     FromTimeToTimeRequiredError,
+    IntervalPeriodicityError,
+    IntervalStartDateRequiredError,
+    LengthDaysRangeError,
     SelectedDateRequiredError,
     TimerRequiredError,
+    WeekdaysPeriodicityError,
+    WeekdaysValueError,
 )
+
+# ISO weekdays of the WEEKDAYS periodicity
+WORKING_DAYS = [1, 2, 3, 4, 5]
+
+# The longest window, in days after the day it opens (the admin's "Days after start" field offers 0 to 30).
+MAX_LENGTH_DAYS = 30
 
 # Pydantic v1 sent seconds to the client.  Use this to maintain API contract with older clients.
 TimedeltaSeconds = Annotated[
@@ -31,6 +42,19 @@ class BasePeriodicity(BaseModel):
         ),
     ]
 
+    weekdays: Annotated[
+        list[int] | None,
+        Field(
+            None,
+            description="ISO weekdays (1 = Monday ... 7 = Sunday) a WEEKLY event opens on. WEEKDAYS is always "
+            "[1, 2, 3, 4, 5]. Derived from selectedDate when not sent.",
+        ),
+    ]
+    interval: Annotated[
+        int,
+        Field(1, description="Every N days (DAILY) or weeks (WEEKLY), counted from startDate."),
+    ]
+
     @model_validator(mode="after")
     def validate_periodicity(self) -> Self:
         if (
@@ -43,7 +67,44 @@ class BasePeriodicity(BaseModel):
             and not self.selected_date
         ):
             raise SelectedDateRequiredError()
+
+        if self.weekdays is not None:
+            if not self.weekdays or any(not 1 <= day <= 7 for day in self.weekdays):
+                raise WeekdaysValueError()
+            if self.type == PeriodicityType.WEEKDAYS:
+                if sorted(set(self.weekdays)) != WORKING_DAYS:
+                    raise WeekdaysPeriodicityError()
+            elif self.type != PeriodicityType.WEEKLY:
+                raise WeekdaysPeriodicityError()
+
+        if self.interval < 1:
+            raise IntervalPeriodicityError()
+        if self.interval > 1:
+            if self.type not in (PeriodicityType.DAILY, PeriodicityType.WEEKLY):
+                raise IntervalPeriodicityError()
+            if not self.start_date:
+                raise IntervalStartDateRequiredError()
         return self
+
+    @property
+    def effective_weekdays(self) -> list[int] | None:
+        """The weekdays the rule opens on, sorted: as sent, or derived the way the original model reads them.
+
+        Derived values are never written back to the model, so editing selected_date or type later can't leave a
+        stale value behind.
+        """
+        if self.weekdays is not None:
+            return sorted(set(self.weekdays))
+        if self.type == PeriodicityType.WEEKLY and self.selected_date:
+            return [self.selected_date.isoweekday()]
+        if self.type == PeriodicityType.WEEKDAYS:
+            return list(WORKING_DAYS)
+        return None
+
+    @property
+    def is_extended(self) -> bool:
+        """Whether the rule needs a client that reads weekdays and interval: the original model can't hold it."""
+        return self.interval > 1 or (self.type == PeriodicityType.WEEKLY and len(self.effective_weekdays or []) > 1)
 
 
 class BaseEvent(BaseModel):
@@ -86,11 +147,25 @@ class BaseEvent(BaseModel):
         ),
     ]
     timer_type: TimerType
+    length_days: Annotated[
+        int | None,
+        Field(
+            None,
+            description="The window closes length_days days after the day it opens, at end_time: 0 the same day, "
+            "1 the next day. Derived from start_time and end_time when not sent. Not used for AlwaysAvailable.",
+        ),
+    ]
 
     @model_validator(mode="after")
     def validate_timer(self) -> Self:
         if self.timer_type != TimerType.NOT_SET and not self.timer:
             raise TimerRequiredError()
+        return self
+
+    @model_validator(mode="after")
+    def validate_length_days(self) -> Self:
+        if self.length_days is not None and not 0 <= self.length_days <= MAX_LENGTH_DAYS:
+            raise LengthDaysRangeError()
         return self
 
 
