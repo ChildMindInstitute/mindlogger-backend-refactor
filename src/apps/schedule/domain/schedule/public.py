@@ -116,6 +116,12 @@ class EventAvailabilityDto(PublicModel):
     allowAccessBeforeFromTime: bool | None = None
     startDate: date | None = None
     endDate: date | None = None
+    # ISO weekdays (1 = Monday ... 7 = Sunday) for WEEKLY and WEEKDAYS
+    weekdays: list[int] | None = None
+    # Every N days (DAILY) or weeks (WEEKLY), counted from startDate
+    interval: int = 1
+    # The window closes lengthDays days after the day it opens, at timeTo. Null for AlwaysAvailable.
+    lengthDays: int | None = None
 
 
 class ScheduleEventDto(PublicModel):

@@ -43,6 +43,8 @@ class EventCreate(BaseEvent, InternalModel):
             description="If type is WEEKLY, MONTHLY or ONCE, selectedDate must be set.",
         ),
     ]
+    weekdays: list[int] | None = None
+    interval: int = 1
     user_id: uuid.UUID | None = None
     activity_id: uuid.UUID | None = None
     activity_flow_id: uuid.UUID | None = None
@@ -100,6 +102,8 @@ class EventFull(InternalModel, BaseEvent):
             description="If type is WEEKLY, MONTHLY or ONCE, selectedDate must be set.",
         ),
     ]
+    weekdays: list[int] | None = None
+    interval: int = 1
     user_id: uuid.UUID | None = None
     activity_id: uuid.UUID | None = None
     flow_id: uuid.UUID | None = None
@@ -148,6 +152,9 @@ class ScheduleEvent(EventFull):
             allowAccessBeforeFromTime=self.access_before_schedule,
             startDate=self.start_date,
             endDate=self.end_date,
+            weekdays=self.weekdays,
+            interval=self.interval,
+            lengthDays=self.length_days,
         )
 
         notification_settings = None
