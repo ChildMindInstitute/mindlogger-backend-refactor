@@ -18,10 +18,12 @@ broker: AsyncBroker = (
         declare_exchange_kwargs={"durable": True},
         declare_queues_kwargs={"durable": True},
     )
-    .with_result_backend(RedisAsyncResultBackend(
-        redis_url=settings.redis.url,
-        result_ex_time=3600
-    ))
+    .with_result_backend(
+        RedisAsyncResultBackend(
+            redis_url=settings.redis.url,
+            result_ex_time=3600,
+        )
+    )
     .with_formatter(JSONFormatter())
 )
 
