@@ -90,6 +90,9 @@ class ScheduleHistoryCRUD(BaseCRUD[EventHistorySchema]):
             EventHistorySchema.end_date,
             func.coalesce(EventHistorySchema.end_time, datetime.time(23, 59, 0)).label("end_time"),
             EventHistorySchema.selected_date,
+            EventHistorySchema.weekdays,
+            EventHistorySchema.interval,
+            EventHistorySchema.length_days,
         ]
 
         query: Query = select(*columns)

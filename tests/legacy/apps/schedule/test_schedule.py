@@ -1463,6 +1463,31 @@ class TestSchedule:
         assert response.status_code == http.HTTPStatus.UNPROCESSABLE_ENTITY
         assert response.json()["result"][0]["message"] == ExtendedScheduleNotEnabledError.message
 
+    async def test_schedule_history_export_carries_weekdays_interval_and_length_days(
+        self,
+        client: TestClient,
+        applet: AppletFull,
+        event_daily_data: EventRequest,
+        user: User,
+        mocker: MockerFixture,
+    ):
+        mocker.patch.object(settings.schedule, "extended_shapes", True)
+        client.login(user)
+        data = event_daily_data.model_dump()
+        data["periodicity"]["type"] = constants.PeriodicityType.WEEKLY
+        data["periodicity"]["selected_date"] = data["periodicity"]["start_date"]
+        data["periodicity"]["weekdays"], data["periodicity"]["interval"] = [1, 4], 2
+        data["length_days"] = 2
+        response = await client.post(self.schedule_url.format(applet_id=applet.id), data=data)
+        assert response.status_code == http.HTTPStatus.CREATED
+        event_id = response.json()["result"]["id"]
+
+        response = await client.get(f"{self.schedule_url.format(applet_id=applet.id)}/history")
+        assert response.status_code == http.HTTPStatus.OK
+        rows = [row for row in response.json()["result"] if row["eventId"] == event_id]
+        assert len(rows) == 1
+        assert (rows[0]["weekdays"], rows[0]["interval"], rows[0]["lengthDays"]) == ([1, 4], 2, 2)
+
     async def test_respondent_schedules_old_app_gets_the_extended_shape_as_its_next_window(
         self,
         client: TestClient,

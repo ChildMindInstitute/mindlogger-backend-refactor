@@ -165,6 +165,9 @@ class ExportEventHistoryDto(PublicModel):
     end_date: date | None = None
     end_time: datetime.time
     selected_date: date | None = None
+    weekdays: list[int] | None = None
+    interval: int = 1
+    length_days: int | None = None
 
 
 class ExportDeviceHistoryDto(PublicModel):
