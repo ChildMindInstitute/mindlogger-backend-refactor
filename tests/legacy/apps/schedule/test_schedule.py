@@ -37,8 +37,13 @@ from apps.schedule.errors import (
     ActivityOrFlowNotFoundError,
     EventAlwaysAvailableExistsError,
     ExtendedScheduleNotEnabledError,
+    IntervalPeriodicityError,
+    IntervalRangeError,
+    IntervalStartDateRequiredError,
     LengthDaysPeriodicityError,
     StartEndTimeEqualError,
+    WeekdaysPeriodicityError,
+    WeekdaysValueError,
 )
 from apps.schedule.service.schedule import ScheduleService
 from apps.shared.enums import Language
@@ -1501,6 +1506,38 @@ class TestSchedule:
             await crud.update(saved.id, event)
         # Saved while the setting was on, it still loads after it is turned off.
         assert (await crud.get_by_id(saved.id)).length_days == saved.length_days
+
+    @pytest.mark.parametrize(
+        "fields, error",
+        (
+            ({"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "interval": 32768}, IntervalRangeError),
+            ({"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "interval": 0}, IntervalRangeError),
+            ({"periodicity": "DAILY", "interval": 2}, IntervalStartDateRequiredError),
+            ({"periodicity": "ALWAYS", "interval": 2}, IntervalPeriodicityError),
+            ({"periodicity": "DAILY", "weekdays": [1]}, WeekdaysPeriodicityError),
+            (
+                {"periodicity": "WEEKLY", "selected_date": datetime.date(2026, 12, 1), "weekdays": [8]},
+                WeekdaysValueError,
+            ),
+        ),
+    )
+    async def test_event_built_directly_is_held_to_the_rules_of_a_request(
+        self, session: AsyncSession, applet: AppletFull, mocker: MockerFixture, fields: dict, error: type[Exception]
+    ):
+        mocker.patch.object(settings.schedule, "extended_shapes", True)
+        event = EventUpdate(
+            applet_id=applet.id,
+            activity_id=applet.activities[0].id,
+            event_type=EventType.ACTIVITY,
+            start_time=datetime.time(9, 0),
+            end_time=datetime.time(17, 0),
+            timer_type=constants.TimerType.NOT_SET,
+            **fields,
+        )
+        with pytest.raises(error):
+            await EventCRUD(session).save(event)
+        with pytest.raises(error):
+            await EventCRUD(session).update(uuid.uuid4(), event)
 
     async def test_always_available_built_directly_is_not_stored_with_length_days(
         self, session: AsyncSession, applet: AppletFull

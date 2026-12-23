@@ -13,7 +13,7 @@ from apps.schedule.db.schemas import (
     EventSchema,
 )
 from apps.schedule.domain.constants import EventType, PeriodicityType
-from apps.schedule.domain.schedule.base import lasts_a_day, repeats_beyond_original
+from apps.schedule.domain.schedule.base import BasePeriodicity, lasts_a_day
 from apps.schedule.domain.schedule.internal import (
     Event,
     EventCreate,
@@ -37,13 +37,20 @@ __all__ = ["EventCRUD"]
 
 def _check_shape(schema: EventCreate) -> None:
     """Refuse a schedule that may not be stored, whichever path built it. Requests are checked before they get here;
-    this also covers events built directly. It sits on the writes and not on the model, which reads rows too: with
-    the setting turned off again, schedules saved while it was on must still load."""
+    this also covers events built directly, by building the model that checks a request's repeat. It sits on the writes
+    and not on the model, which reads rows too: with the setting turned off again, schedules saved while it was on
+    must still load."""
+    periodicity = BasePeriodicity(
+        type=schema.periodicity,
+        start_date=schema.start_date,
+        end_date=schema.end_date,
+        selected_date=schema.selected_date,
+        weekdays=schema.weekdays,
+        interval=schema.interval,
+    )
     if schema.periodicity == PeriodicityType.ALWAYS and schema.length_days is not None:
         raise LengthDaysPeriodicityError()
-    extended = repeats_beyond_original(
-        schema.periodicity, schema.interval, schema.weekdays, schema.selected_date
-    ) or lasts_a_day(schema.start_time, schema.end_time, schema.length_days)
+    extended = periodicity.is_extended or lasts_a_day(schema.start_time, schema.end_time, schema.length_days)
     if extended and not settings.schedule.extended_shapes:
         raise ExtendedScheduleNotEnabledError()
 
