@@ -129,6 +129,26 @@ def test_always_available_with_access_before_the_start_opens_at_midnight_of_the_
     assert expand(rule, D(2026, 11, 1), D(2027, 1, 1)).windows == [(D(2026, 12, 1), None)]
 
 
+def test_an_end_date_on_the_calendar_s_last_day_is_no_end():
+    rule = Rule(
+        SCHEDULED, PeriodicityType.DAILY, T(22), T(6), start_date=datetime.date(2026, 3, 1), end_date=datetime.date.max
+    )
+    assert opens(rule, D(2026, 3, 1), D(2026, 3, 3)) == [D(2026, 3, 1, 22), D(2026, 3, 2, 22)]
+    always = Rule(
+        AvailabilityType.ALWAYS_AVAILABLE, PeriodicityType.ALWAYS, T(0), T(23, 59), end_date=datetime.date.max
+    )
+    assert is_open(expand(always, D(2026, 3, 1), D(2026, 3, 3)), D(2026, 3, 2))
+
+
+@pytest.mark.parametrize(
+    "periodicity", (PeriodicityType.DAILY, PeriodicityType.WEEKLY, PeriodicityType.WEEKDAYS, PeriodicityType.MONTHLY)
+)
+def test_ranges_at_the_calendar_s_ends_are_read_without_failing(periodicity):
+    for start, day in ((datetime.date.min, D(1, 1, 1)), (datetime.date(9999, 1, 1), D(9999, 12, 31))):
+        rule = Rule(SCHEDULED, periodicity, T(9), T(10), start_date=start, selected_date=start, length_days=30)
+        assert expand(rule, day, day + datetime.timedelta(hours=23)).occurrences
+
+
 def test_legacy_equal_times_never_open():
     rule = Rule(SCHEDULED, PeriodicityType.DAILY, T(9), T(9), start_date=datetime.date(2026, 3, 1), length_days=0)
     assert expand(rule, D(2026, 3, 1), D(2026, 3, 5)).windows == []

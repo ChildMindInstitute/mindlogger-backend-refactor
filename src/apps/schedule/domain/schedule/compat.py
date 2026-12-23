@@ -19,7 +19,7 @@ from dateutil import tz
 
 from apps.schedule.domain.constants import PeriodicityType
 from apps.schedule.domain.schedule.base import lasts_a_day
-from apps.schedule.domain.schedule.occurrences import Rule, expand
+from apps.schedule.domain.schedule.occurrences import Rule, add_days, expand, monday
 from apps.schedule.domain.schedule.public import EventAvailabilityDto, HourMinute, ScheduleEventDto
 
 _DAY = datetime.timedelta(days=1)
@@ -75,14 +75,25 @@ def _rule(dto: ScheduleEventDto) -> Rule:
 def _current_or_next_window(rule: Rule, now: datetime.datetime) -> tuple[datetime.datetime, datetime.datetime] | None:
     """The first window still to close, as long as the old app can show it: a long window already past its shortened
     close gives way to the one after it."""
-    # It opens within one repeat of now, or of the start date if that is later. A few weeks are added for the rest of
-    # a week already begun and for a long window that gives way.
-    since = max(now - _DAY, datetime.datetime.combine(rule.start_date or now.date(), datetime.time()) - _DAY)
-    until = since + datetime.timedelta(days=7 * (rule.interval + 1) + 31)
-    windows = (
-        (opens, min(closes, opens + _LONGEST_OLD_WINDOW)) for opens, closes in expand(rule, since, until).occurrences
-    )
-    return next(((opens, closes) for opens, closes in windows if closes > now), None)
+    # Only an opening from yesterday on can still be open. So start at the repeat (a day, or a week from Monday) that
+    # holds yesterday, or the start date if that is later. That one and the next can both be over; the third can't.
+    yesterday = add_days(now.date(), -1)
+    first = rule.start_date or yesterday
+    if rule.periodicity == PeriodicityType.DAILY:
+        width = 1
+    else:
+        first, width = monday(first), 7
+    step = width * rule.interval
+    current = (max(yesterday, first) - first).days // step
+    for repeat in range(current, current + 3):
+        begins = add_days(first, repeat * step)
+        midnights = (datetime.datetime.combine(day, datetime.time()) for day in (begins, add_days(begins, width)))
+        for opens, closes in expand(rule, *midnights).occurrences:
+            if closes - opens > _LONGEST_OLD_WINDOW:
+                closes = opens + _LONGEST_OLD_WINDOW
+            if closes > now:
+                return opens, closes
+    return None
 
 
 def _as_next_window(dto: ScheduleEventDto, now: datetime.datetime) -> ScheduleEventDto:
@@ -126,7 +137,7 @@ def old_shape(dto: ScheduleEventDto, now: datetime.datetime) -> ScheduleEventDto
         # The old app repeats on selectedDate's weekday, so it must be the one in weekdays.
         days_ahead = (availability.weekdays[0] - dto.selectedDate.isoweekday()) % 7
         if days_ahead:
-            dto = _update(dto, selectedDate=dto.selectedDate + days_ahead * _DAY)
+            dto = _update(dto, selectedDate=add_days(dto.selectedDate, days_ahead))
 
     rule = _rule(dto)
     if lasts_a_day(rule.time_from, rule.time_to, rule.length_days):

@@ -15,6 +15,7 @@ Everything is wall-clock arithmetic on naive values, as the apps read times on t
 result never depends on a time zone.
 """
 
+import calendar
 import dataclasses
 import datetime
 from typing import Any
@@ -95,14 +96,21 @@ class Expansion:
     windows: list[Span]
 
 
-def _monday(day: datetime.date) -> datetime.date:
+def add_days(day: datetime.date, days: int) -> datetime.date:
+    """day + days, held at the calendar's first and last day: an end date of 9999-12-31 is a way to write "no end"."""
+    try:
+        return day + datetime.timedelta(days=days)
+    except OverflowError:
+        return datetime.date.max if days > 0 else datetime.date.min
+
+
+def monday(day: datetime.date) -> datetime.date:
     return day - datetime.timedelta(days=day.isoweekday() - 1)
 
 
 def _monthly_day(selected: datetime.date, year: int, month: int) -> datetime.date:
     """selected's day of the month in year-month, clamped to the month's last day (the apps' addMonths)."""
-    first_of_next = datetime.date(year + month // 12, month % 12 + 1, 1)
-    last = (first_of_next - datetime.timedelta(days=1)).day
+    last = calendar.monthrange(year, month)[1]
     return datetime.date(year, month, min(selected.day, last))
 
 
@@ -116,7 +124,7 @@ def _opens_on(rule: Rule, day: datetime.date) -> bool:
             return False
         if rule.start_date is None:
             return True
-        return ((_monday(day) - _monday(rule.start_date)).days // 7) % rule.interval == 0
+        return ((monday(day) - monday(rule.start_date)).days // 7) % rule.interval == 0
     if rule.periodicity == PeriodicityType.MONTHLY:
         selected = rule.selected_date
         return selected is not None and day >= selected and day == _monthly_day(selected, day.year, day.month)
@@ -143,11 +151,7 @@ def _merge(spans: list[Span]) -> list[Span]:
 def expand(rule: Rule, range_from: datetime.datetime, range_to: datetime.datetime) -> Expansion:
     """The occurrences and windows of `rule` that overlap [range_from, range_to)."""
     period_start = datetime.datetime.combine(rule.start_date, datetime.time()) if rule.start_date else None
-    period_end = (
-        datetime.datetime.combine(rule.end_date + datetime.timedelta(days=1), datetime.time())
-        if rule.end_date
-        else None
-    )
+    period_end = datetime.datetime.combine(add_days(rule.end_date, 1), datetime.time()) if rule.end_date else None
 
     if rule.availability_type == AvailabilityType.ALWAYS_AVAILABLE or rule.periodicity == PeriodicityType.ALWAYS:
         opens_at = datetime.time() if rule.access_before else rule.time_from
@@ -156,17 +160,17 @@ def expand(rule: Rule, range_from: datetime.datetime, range_to: datetime.datetim
         return Expansion(occurrences=[], windows=[(opens, period_end)] if overlaps else [])
 
     length = rule.effective_length_days
-    first = range_from.date() - datetime.timedelta(days=_LOOKBACK_DAYS)
     occurrences: list[tuple[datetime.datetime, datetime.datetime]] = []
     windows: list[Span] = []
-    day = first
-    while day < range_to.date() + datetime.timedelta(days=1):
+    day = add_days(range_from.date(), -_LOOKBACK_DAYS)
+    last = add_days(range_to.date(), 1)
+    while day < last:
         in_period = (rule.start_date is None or day >= rule.start_date) and (
             rule.end_date is None or day <= rule.end_date
         )
         if in_period and _opens_on(rule, day):
             opens = datetime.datetime.combine(day, rule.time_from)
-            closes = datetime.datetime.combine(day + datetime.timedelta(days=length), rule.time_to)
+            closes = datetime.datetime.combine(add_days(day, length), rule.time_to)
             if period_end is not None:
                 closes = min(closes, period_end)
             if closes > opens and closes > range_from:

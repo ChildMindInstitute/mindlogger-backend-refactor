@@ -5,6 +5,7 @@ import pytest
 
 from apps.schedule.domain.constants import PeriodicityType
 from apps.schedule.domain.schedule import vectors
+from apps.schedule.domain.schedule.base import MAX_INTERVAL
 from apps.schedule.domain.schedule.compat import local_now, needs_old_shape, old_shape, parse_version
 from apps.schedule.domain.schedule.internal import ScheduleEvent
 from apps.schedule.domain.schedule.occurrences import Rule, expand
@@ -199,6 +200,24 @@ def test_a_schedule_with_nothing_left_to_open_becomes_a_past_window():
             100,
             datetime.date(2026, 12, 7) + datetime.timedelta(weeks=100),
         ),
+        # Dec 8 is over and so is this morning's window, two repeats in a row; the third is the one.
+        (
+            dict(periodicity=PeriodicityType.DAILY, start_date=datetime.date(2026, 12, 8)),
+            2,
+            datetime.date(2026, 12, 12),
+        ),
+        # Dates at the calendar's ends, 9999-12-31 being one way to write "no end".
+        (dict(periodicity=PeriodicityType.DAILY, start_date=datetime.date.min), 2, datetime.date(2026, 12, 11)),
+        (dict(periodicity=PeriodicityType.DAILY, start_date=datetime.date(9999, 12, 1)), 2, datetime.date(9999, 12, 1)),
+        (
+            dict(
+                periodicity=PeriodicityType.DAILY,
+                start_date=datetime.date(2026, 12, 9),
+                end_date=datetime.date.max,
+            ),
+            2,
+            datetime.date(2026, 12, 11),
+        ),
     ),
 )
 def test_the_next_window_is_found_however_far_ahead_it_is(periodicity, interval, expected):
@@ -206,6 +225,25 @@ def test_the_next_window_is_found_however_far_ahead_it_is(periodicity, interval,
         **periodicity, interval=interval, start_time=datetime.time(9), end_time=datetime.time(10), length_days=0
     )
     assert window(old_shape(event, NOW)) == (PeriodicityType.ONCE, expected, "09:00", "10:00", 0)
+
+
+@pytest.mark.parametrize("periodicity, weekdays", ((PeriodicityType.DAILY, None), (PeriodicityType.WEEKLY, [4])))
+def test_the_largest_interval_costs_no_more_to_search(mocker, periodicity, weekdays):
+    start = datetime.date(2026, 12, 3)
+    event = dto(
+        periodicity=periodicity,
+        start_date=start,
+        selected_date=start,
+        weekdays=weekdays,
+        interval=MAX_INTERVAL,
+        start_time=datetime.time(9),
+        end_time=datetime.time(10),
+        length_days=0,
+    )
+    searched = mocker.patch("apps.schedule.domain.schedule.compat.expand", side_effect=expand)
+    days = MAX_INTERVAL * (1 if periodicity == PeriodicityType.DAILY else 7)
+    assert old_shape(event, NOW).selectedDate == start + datetime.timedelta(days=days)
+    assert sum((until - since).days for _, since, until in (call.args for call in searched.call_args_list)) <= 21
 
 
 @pytest.mark.parametrize("time_zone", (None, "America/New_York", "GMT+5", "UTC+05:00"))
