@@ -5,7 +5,13 @@ from typing import Annotated, Self
 from pydantic import Field, NonNegativeInt, model_validator
 
 from apps.schedule.domain.constants import AvailabilityType, EventType, PeriodicityType, TimerType
-from apps.schedule.domain.schedule.base import BaseEvent, BaseNotificationSetting, BaseReminderSetting
+from apps.schedule.domain.schedule.base import (
+    WORKING_DAYS,
+    BaseEvent,
+    BaseNotificationSetting,
+    BaseReminderSetting,
+    wall_clock,
+)
 from apps.schedule.domain.schedule.public import (
     EventAvailabilityDto,
     HourMinute,
@@ -43,6 +49,8 @@ class EventCreate(BaseEvent, InternalModel):
             description="If type is WEEKLY, MONTHLY or ONCE, selectedDate must be set.",
         ),
     ]
+    weekdays: list[int] | None = None
+    interval: int = 1
     user_id: uuid.UUID | None = None
     activity_id: uuid.UUID | None = None
     activity_flow_id: uuid.UUID | None = None
@@ -60,6 +68,26 @@ class EventCreate(BaseEvent, InternalModel):
             and not self.selected_date
         ):
             raise SelectedDateRequiredError()
+        return self
+
+    @model_validator(mode="after")
+    def fill_derived_fields(self) -> Self:
+        """Rows are stored with length_days and weekdays filled in, whichever path built them (seed, test data).
+
+        Only None is filled, so the assignment can't loop under validate_assignment.
+        """
+        if (
+            self.length_days is None
+            and self.periodicity != PeriodicityType.ALWAYS
+            and self.start_time
+            and self.end_time
+        ):
+            self.length_days = 1 if wall_clock(self.end_time) < wall_clock(self.start_time) else 0
+        if self.weekdays is None:
+            if self.periodicity == PeriodicityType.WEEKLY and self.selected_date:
+                self.weekdays = [self.selected_date.isoweekday()]
+            elif self.periodicity == PeriodicityType.WEEKDAYS:
+                self.weekdays = list(WORKING_DAYS)
         return self
 
 
@@ -100,6 +128,8 @@ class EventFull(InternalModel, BaseEvent):
             description="If type is WEEKLY, MONTHLY or ONCE, selectedDate must be set.",
         ),
     ]
+    weekdays: list[int] | None = None
+    interval: int = 1
     user_id: uuid.UUID | None = None
     activity_id: uuid.UUID | None = None
     flow_id: uuid.UUID | None = None
@@ -148,6 +178,9 @@ class ScheduleEvent(EventFull):
             allowAccessBeforeFromTime=self.access_before_schedule,
             startDate=self.start_date,
             endDate=self.end_date,
+            weekdays=self.weekdays,
+            interval=self.interval,
+            lengthDays=self.length_days,
         )
 
         notification_settings = None

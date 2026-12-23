@@ -39,6 +39,7 @@ class ScheduleHistoryService:
             EventHistorySchema(
                 start_time=event.start_time,
                 end_time=event.end_time,
+                length_days=event.length_days,
                 access_before_schedule=event.access_before_schedule,
                 one_time_completion=event.one_time_completion,
                 timer=event.timer,
@@ -48,6 +49,8 @@ class ScheduleHistoryService:
                 start_date=event.start_date,
                 end_date=event.end_date,
                 selected_date=event.selected_date,
+                weekdays=event.weekdays,
+                interval=event.interval,
                 id_version=f"{event.id}_{event.version}",
                 id=event.id,
                 event_type=EventType.ACTIVITY if event.activity_id else EventType.FLOW,

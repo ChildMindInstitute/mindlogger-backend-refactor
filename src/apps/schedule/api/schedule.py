@@ -113,11 +113,15 @@ async def schedule_get_all(
 async def public_schedule_get_all(
     key: str,
     session=Depends(get_session),
+    time_zone: str | None = Depends(get_local_tz()),
+    app_version: Annotated[str | None, Header()] = None,
 ) -> Response[PublicEventByUser]:
     """Get all schedules for an applet."""
     key_guid = convert_link_key(key)
     async with atomic(session):
-        schedules = await ScheduleService(session).get_public_all_schedules(key_guid)
+        schedules = await ScheduleService(session).get_public_all_schedules(
+            key_guid, app_version=app_version, time_zone=time_zone
+        )
 
     return Response(result=schedules)
 
@@ -262,11 +266,13 @@ async def schedule_delete_by_user(
 async def schedule_get_all_by_user(
     user: User = Depends(get_current_user),
     session=Depends(get_session),
+    time_zone: str | None = Depends(get_local_tz()),
+    app_version: Annotated[str | None, Header()] = None,
 ) -> ResponseMulti[PublicEventByUser]:
     """Get all schedules for a user."""
     async with atomic(session):
         public_events_by_user = await ScheduleService(session, admin_user_id=user.id).get_events_by_user(
-            user_id=user.id
+            user_id=user.id, app_version=app_version, time_zone=time_zone
         )
         count = await ScheduleService(session, admin_user_id=user.id).count_events_by_user(user_id=user.id)
     return ResponseMulti(result=public_events_by_user, count=count)
@@ -321,12 +327,14 @@ async def schedule_get_by_user(
     applet_id: uuid.UUID,
     user: User = Depends(get_current_user),
     session=Depends(get_session),
+    time_zone: str | None = Depends(get_local_tz()),
+    app_version: Annotated[str | None, Header()] = None,
 ) -> Response[PublicEventByUser]:
     """Get all schedules for a respondent per applet id."""
     async with atomic(session):
         await AppletService(session, user.id).exist_by_id(applet_id)
         public_event_by_user = await ScheduleService(session, admin_user_id=user.id).get_events_by_user_and_applet(
-            user_id=user.id, applet_id=applet_id
+            user_id=user.id, applet_id=applet_id, app_version=app_version, time_zone=time_zone
         )
     return Response(result=public_event_by_user)
 

@@ -13,6 +13,7 @@ from apps.schedule.db.schemas import (
     EventSchema,
 )
 from apps.schedule.domain.constants import EventType, PeriodicityType
+from apps.schedule.domain.schedule.base import BasePeriodicity, lasts_a_day
 from apps.schedule.domain.schedule.internal import (
     Event,
     EventCreate,
@@ -23,12 +24,35 @@ from apps.schedule.domain.schedule.public import ActivityEventCount, FlowEventCo
 from apps.schedule.errors import (
     EventError,
     EventNotFoundError,
+    ExtendedScheduleNotEnabledError,
+    LengthDaysPeriodicityError,
 )
 from apps.workspaces.db.schemas import UserAppletAccessSchema
 from apps.workspaces.domain.constants import Role
+from config import settings
 from infrastructure.database import BaseCRUD
 
 __all__ = ["EventCRUD"]
+
+
+def _check_shape(schema: EventCreate) -> None:
+    """Refuse a schedule that may not be stored, whichever path built it. Requests are checked before they get here;
+    this also covers events built directly, by building the model that checks a request's repeat. It sits on the writes
+    and not on the model, which reads rows too: with the setting turned off again, schedules saved while it was on
+    must still load."""
+    periodicity = BasePeriodicity(
+        type=schema.periodicity,
+        start_date=schema.start_date,
+        end_date=schema.end_date,
+        selected_date=schema.selected_date,
+        weekdays=schema.weekdays,
+        interval=schema.interval,
+    )
+    if schema.periodicity == PeriodicityType.ALWAYS and schema.length_days is not None:
+        raise LengthDaysPeriodicityError()
+    extended = periodicity.is_extended or lasts_a_day(schema.start_time, schema.end_time, schema.length_days)
+    if extended and not settings.schedule.extended_shapes:
+        raise ExtendedScheduleNotEnabledError()
 
 
 class EventCRUD(BaseCRUD[EventSchema]):
@@ -36,6 +60,7 @@ class EventCRUD(BaseCRUD[EventSchema]):
 
     async def save(self, schema: EventCreate) -> Event:
         """Return event instance and the created information."""
+        _check_shape(schema)
 
         try:
             instance: EventSchema = await self._create(EventSchema(**schema.model_dump()))
@@ -97,6 +122,7 @@ class EventCRUD(BaseCRUD[EventSchema]):
 
     async def update(self, pk: uuid.UUID, schema: EventUpdate) -> Event:
         """Update event by event id."""
+        _check_shape(schema)
         event_schema = EventSchema(**schema.model_dump())
 
         dict_values = dict(event_schema)
@@ -148,6 +174,7 @@ class EventCRUD(BaseCRUD[EventSchema]):
                     id=row.EventSchema.id,
                     start_time=row.EventSchema.start_time,
                     end_time=row.EventSchema.end_time,
+                    length_days=row.EventSchema.length_days,
                     access_before_schedule=row.EventSchema.access_before_schedule,  # noqa: E501
                     one_time_completion=row.EventSchema.one_time_completion,
                     timer=row.EventSchema.timer,
@@ -158,6 +185,8 @@ class EventCRUD(BaseCRUD[EventSchema]):
                     start_date=row.EventSchema.start_date,
                     end_date=row.EventSchema.end_date,
                     selected_date=row.EventSchema.selected_date,
+                    weekdays=row.EventSchema.weekdays,
+                    interval=row.EventSchema.interval,
                     activity_id=row.EventSchema.activity_id,
                     flow_id=row.EventSchema.activity_flow_id,
                     event_type=row.EventSchema.event_type,
@@ -199,7 +228,8 @@ class EventCRUD(BaseCRUD[EventSchema]):
                     and_(
                         EventSchema.periodicity == PeriodicityType.ONCE,
                         EventSchema.selected_date <= max_start_date,
-                        EventSchema.selected_date >= min_end_date,
+                        # The day the window closes, not the day it opens: a long one may still be open.
+                        EventSchema.selected_date + func.coalesce(EventSchema.length_days, 0) >= min_end_date,
                     ),
                 )
             )
@@ -216,6 +246,7 @@ class EventCRUD(BaseCRUD[EventSchema]):
                     id=row.EventSchema.id,
                     start_time=row.EventSchema.start_time,
                     end_time=row.EventSchema.end_time,
+                    length_days=row.EventSchema.length_days,
                     access_before_schedule=row.EventSchema.access_before_schedule,
                     one_time_completion=row.EventSchema.one_time_completion,
                     timer=row.EventSchema.timer,
@@ -226,6 +257,8 @@ class EventCRUD(BaseCRUD[EventSchema]):
                     start_date=row.EventSchema.start_date,
                     end_date=row.EventSchema.end_date,
                     selected_date=row.EventSchema.selected_date,
+                    weekdays=row.EventSchema.weekdays,
+                    interval=row.EventSchema.interval,
                     activity_id=row.EventSchema.activity_id,
                     flow_id=row.EventSchema.activity_flow_id,
                     event_type=row.EventSchema.event_type,
@@ -352,6 +385,7 @@ class EventCRUD(BaseCRUD[EventSchema]):
                     id=row.EventSchema.id,
                     start_time=row.EventSchema.start_time,
                     end_time=row.EventSchema.end_time,
+                    length_days=row.EventSchema.length_days,
                     access_before_schedule=row.EventSchema.access_before_schedule,  # noqa: E501
                     one_time_completion=row.EventSchema.one_time_completion,
                     timer=row.EventSchema.timer,
@@ -362,6 +396,8 @@ class EventCRUD(BaseCRUD[EventSchema]):
                     start_date=row.EventSchema.start_date,
                     end_date=row.EventSchema.end_date,
                     selected_date=row.EventSchema.selected_date,
+                    weekdays=row.EventSchema.weekdays,
+                    interval=row.EventSchema.interval,
                     activity_id=row.EventSchema.activity_id,
                     flow_id=row.EventSchema.activity_flow_id,
                     event_type=row.EventSchema.event_type,
@@ -421,7 +457,8 @@ class EventCRUD(BaseCRUD[EventSchema]):
                     and_(
                         EventSchema.periodicity == PeriodicityType.ONCE,
                         EventSchema.selected_date <= max_start_date,
-                        EventSchema.selected_date >= min_end_date,
+                        # The day the window closes, not the day it opens: a long one may still be open.
+                        EventSchema.selected_date + func.coalesce(EventSchema.length_days, 0) >= min_end_date,
                     ),
                 )
             )
@@ -438,6 +475,7 @@ class EventCRUD(BaseCRUD[EventSchema]):
                     id=row.EventSchema.id,
                     start_time=row.EventSchema.start_time,
                     end_time=row.EventSchema.end_time,
+                    length_days=row.EventSchema.length_days,
                     access_before_schedule=row.EventSchema.access_before_schedule,  # noqa: E501
                     one_time_completion=row.EventSchema.one_time_completion,
                     timer=row.EventSchema.timer,
@@ -448,6 +486,8 @@ class EventCRUD(BaseCRUD[EventSchema]):
                     start_date=row.EventSchema.start_date,
                     end_date=row.EventSchema.end_date,
                     selected_date=row.EventSchema.selected_date,
+                    weekdays=row.EventSchema.weekdays,
+                    interval=row.EventSchema.interval,
                     activity_id=row.EventSchema.activity_id,
                     flow_id=row.EventSchema.activity_flow_id,
                     event_type=row.EventSchema.event_type,

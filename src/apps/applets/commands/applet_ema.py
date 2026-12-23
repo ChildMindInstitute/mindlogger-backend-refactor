@@ -23,7 +23,9 @@ from apps.job.constants import JobStatus
 from apps.job.errors import JobStatusError
 from apps.job.service import JobService
 from apps.schedule.db.schemas import EventSchema
-from apps.schedule.domain.constants import PeriodicityType
+from apps.schedule.domain.constants import AvailabilityType, PeriodicityType
+from apps.schedule.domain.schedule.base import lasts_a_day, repeats_beyond_original
+from apps.schedule.domain.schedule.occurrences import Rule, expand
 from apps.shared.domain import parse_obj_as
 from apps.shared.domain.base import PublicModel
 from apps.subjects.db.schemas import SubjectSchema
@@ -99,10 +101,48 @@ class RawRow(PublicModel):
     start_date: datetime.date | None = None
     end_date: datetime.date | None = None
     selected_date: datetime.date
+    # The event's own selected_date: the queries put another date in selected_date for every type but ONCE.
+    rule_selected_date: datetime.date | None = None
+    weekdays: list[int] | None = None
+    interval: int = 1
+    length_days: int | None = None
 
     @property
     def is_crossday_event(self) -> bool:
         return self.schedule_start_time > self.schedule_end_time
+
+    @property
+    def needs_expansion(self) -> bool:
+        """Whether the checks in filter_events, written for the original model, would misread the event: a shape that
+        model can't hold, or a WEEKLY event that doesn't repeat on start_date's weekday, which they assume."""
+        off_start_weekday = (
+            self.event_type == PeriodicityType.WEEKLY
+            and self.weekdays is not None
+            and self.start_date is not None
+            and self.weekdays != [self.start_date.isoweekday()]
+        )
+        return (
+            off_start_weekday
+            or repeats_beyond_original(self.event_type, self.interval, self.weekdays, self.rule_selected_date)
+            or lasts_a_day(self.schedule_start_time, self.schedule_end_time, self.length_days)
+        )
+
+    def is_open_on(self, day: datetime.date) -> bool:
+        """Whether one of the event's windows is open at some time on `day`."""
+        rule = Rule(
+            availability_type=AvailabilityType.SCHEDULED_ACCESS,
+            periodicity=self.event_type,
+            time_from=self.schedule_start_time,
+            time_to=self.schedule_end_time,
+            start_date=self.start_date,
+            end_date=self.end_date,
+            selected_date=self.rule_selected_date,
+            weekdays=tuple(self.weekdays) if self.weekdays is not None else None,
+            interval=self.interval,
+            length_days=self.length_days,
+        )
+        midnight = datetime.datetime.combine(day, datetime.time())
+        return bool(expand(rule, midnight, midnight + datetime.timedelta(days=1)).occurrences)
 
 
 TRawRow = TypeVar("TRawRow", bound=RawRow)
@@ -247,6 +287,10 @@ async def get_user_flow_events(
             EventSchema.end_date,
             EventSchema.start_time,
             EventSchema.end_time,
+            EventSchema.selected_date.label("rule_selected_date"),
+            EventSchema.weekdays,
+            EventSchema.interval,
+            EventSchema.length_days,
         )
         .select_from(EventSchema)
         .where(EventSchema.is_deleted == false(), EventSchema.periodicity != PeriodicityType.ALWAYS)
@@ -268,6 +312,10 @@ async def get_user_flow_events(
             cte.c.end_date.label("end_date"),
             cte.c.start_time.label("schedule_start_time"),
             cte.c.end_time.label("schedule_end_time"),
+            cte.c.rule_selected_date,
+            cte.c.weekdays,
+            cte.c.interval,
+            cte.c.length_days,
         )
         .select_from(AppletSchema)
         .join(
@@ -308,6 +356,10 @@ async def get_user_flow_events(
 def filter_events(raw_events_rows: list[TRawRow], schedule_date: datetime.date) -> list[TRawRow]:  # noqa: C901
     filtered: list[TRawRow] = []
     for row in raw_events_rows:
+        if row.needs_expansion:
+            if row.is_open_on(schedule_date):
+                filtered.append(row)
+            continue
         # TODO: patch events with periodicity WEEKDAYS, WEEKLY, some events don't have start_date and end_date
         # (the issue is in migrated data).
         # For current script is ok, because or applet does not have issues with WEEKDAYS, WEEKLY
@@ -500,6 +552,10 @@ async def get_user_activity_events(
             EventSchema.end_date,
             EventSchema.start_time,
             EventSchema.end_time,
+            EventSchema.selected_date.label("rule_selected_date"),
+            EventSchema.weekdays,
+            EventSchema.interval,
+            EventSchema.length_days,
         )
         .select_from(EventSchema)
         .where(EventSchema.is_deleted == false(), EventSchema.periodicity != PeriodicityType.ALWAYS)
@@ -521,6 +577,10 @@ async def get_user_activity_events(
             cte.c.end_date.label("end_date"),
             cte.c.start_time.label("schedule_start_time"),
             cte.c.end_time.label("schedule_end_time"),
+            cte.c.rule_selected_date,
+            cte.c.weekdays,
+            cte.c.interval,
+            cte.c.length_days,
         )
         .select_from(AppletSchema)
         .join(

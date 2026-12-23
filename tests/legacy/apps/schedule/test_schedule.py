@@ -22,6 +22,7 @@ from apps.schedule.crud.user_device_events_history import UserDeviceEventsHistor
 from apps.schedule.domain import constants
 from apps.schedule.domain.constants import EventType
 from apps.schedule.domain.schedule import (
+    EventCreate,
     EventRequest,
     EventUpdate,
     EventUpdateRequest,
@@ -35,7 +36,14 @@ from apps.schedule.errors import (
     AccessDeniedToApplet,
     ActivityOrFlowNotFoundError,
     EventAlwaysAvailableExistsError,
+    ExtendedScheduleNotEnabledError,
+    IntervalPeriodicityError,
+    IntervalRangeError,
+    IntervalStartDateRequiredError,
+    LengthDaysPeriodicityError,
     StartEndTimeEqualError,
+    WeekdaysPeriodicityError,
+    WeekdaysValueError,
 )
 from apps.schedule.service.schedule import ScheduleService
 from apps.shared.enums import Language
@@ -45,6 +53,7 @@ from apps.users.errors import UserNotFound
 from apps.users.services.user_device import UserDeviceService
 from apps.workspaces.domain.constants import Role
 from apps.workspaces.service.user_applet_access import UserAppletAccessService
+from config import settings
 from infrastructure.utility.notification_client import FCMNotificationTest
 
 
@@ -1437,3 +1446,226 @@ class TestSchedule:
         result = resp.json()["result"]
         assert len(result) == 1
         assert result[0]["message"] == UserNotFound.message
+
+    async def test_schedule_create_old_payload_is_stored_with_the_new_fields_derived(
+        self, client: TestClient, applet: AppletFull, event_daily_data: EventRequest, user: User
+    ):
+        client.login(user)
+        data = event_daily_data.model_dump()
+        data["start_time"], data["end_time"] = datetime.time(22, 0), datetime.time(6, 0)
+        response = await client.post(self.schedule_url.format(applet_id=applet.id), data=data)
+        assert response.status_code == http.HTTPStatus.CREATED
+        event = response.json()["result"]
+        assert event["lengthDays"] == 1
+        assert event["periodicity"]["interval"] == 1
+        assert event["periodicity"]["weekdays"] is None
+
+    async def test_schedule_create_extended_shape_is_refused_while_disabled(
+        self, client: TestClient, applet: AppletFull, event_daily_data: EventRequest, user: User
+    ):
+        client.login(user)
+        data = event_daily_data.model_dump()
+        data["length_days"] = 3
+        response = await client.post(self.schedule_url.format(applet_id=applet.id), data=data)
+        assert response.status_code == http.HTTPStatus.UNPROCESSABLE_ENTITY
+        assert response.json()["result"][0]["message"] == ExtendedScheduleNotEnabledError.message
+
+    @pytest.mark.parametrize(
+        "fields",
+        (
+            {"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "interval": 2},
+            {"periodicity": "WEEKLY", "selected_date": datetime.date(2026, 12, 1), "weekdays": [1, 4]},
+            # One weekday, but not selected_date's (a Tuesday), which is the one today's apps repeat on.
+            {"periodicity": "WEEKLY", "selected_date": datetime.date(2026, 12, 1), "weekdays": [1]},
+            {"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "length_days": 3},
+            {"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "length_days": 1},
+        ),
+    )
+    async def test_extended_shape_built_directly_is_not_stored_while_disabled(
+        self, session: AsyncSession, applet: AppletFull, mocker: MockerFixture, fields: dict
+    ):
+        # Past the request checks: the CRUD is the last stop before the table, for a new row and for an update.
+        event = EventUpdate(
+            applet_id=applet.id,
+            activity_id=applet.activities[0].id,
+            event_type=EventType.ACTIVITY,
+            start_time=datetime.time(9, 0),
+            end_time=datetime.time(17, 0),
+            timer_type=constants.TimerType.NOT_SET,
+            **fields,
+        )
+        crud = EventCRUD(session)
+        with pytest.raises(ExtendedScheduleNotEnabledError):
+            await crud.save(event)
+
+        mocker.patch.object(settings.schedule, "extended_shapes", True)
+        saved = await crud.save(event)
+
+        mocker.patch.object(settings.schedule, "extended_shapes", False)
+        with pytest.raises(ExtendedScheduleNotEnabledError):
+            await crud.update(saved.id, event)
+        # Saved while the setting was on, it still loads after it is turned off.
+        assert (await crud.get_by_id(saved.id)).length_days == saved.length_days
+
+    @pytest.mark.parametrize(
+        "fields, error",
+        (
+            ({"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "interval": 32768}, IntervalRangeError),
+            ({"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "interval": 0}, IntervalRangeError),
+            ({"periodicity": "DAILY", "interval": 2}, IntervalStartDateRequiredError),
+            ({"periodicity": "ALWAYS", "interval": 2}, IntervalPeriodicityError),
+            ({"periodicity": "DAILY", "weekdays": [1]}, WeekdaysPeriodicityError),
+            (
+                {"periodicity": "WEEKLY", "selected_date": datetime.date(2026, 12, 1), "weekdays": [8]},
+                WeekdaysValueError,
+            ),
+        ),
+    )
+    async def test_event_built_directly_is_held_to_the_rules_of_a_request(
+        self, session: AsyncSession, applet: AppletFull, mocker: MockerFixture, fields: dict, error: type[Exception]
+    ):
+        mocker.patch.object(settings.schedule, "extended_shapes", True)
+        event = EventUpdate(
+            applet_id=applet.id,
+            activity_id=applet.activities[0].id,
+            event_type=EventType.ACTIVITY,
+            start_time=datetime.time(9, 0),
+            end_time=datetime.time(17, 0),
+            timer_type=constants.TimerType.NOT_SET,
+            **fields,
+        )
+        with pytest.raises(error):
+            await EventCRUD(session).save(event)
+        with pytest.raises(error):
+            await EventCRUD(session).update(uuid.uuid4(), event)
+
+    async def test_always_available_built_directly_is_not_stored_with_length_days(
+        self, session: AsyncSession, applet: AppletFull
+    ):
+        event = EventCreate(
+            applet_id=applet.id,
+            activity_id=applet.activities[0].id,
+            event_type=EventType.ACTIVITY,
+            periodicity=constants.PeriodicityType.ALWAYS,
+            timer_type=constants.TimerType.NOT_SET,
+            length_days=3,
+        )
+        with pytest.raises(LengthDaysPeriodicityError):
+            await EventCRUD(session).save(event)
+
+    async def test_schedule_history_exports_carry_weekdays_interval_and_length_days(
+        self,
+        client: TestClient,
+        applet: AppletFull,
+        event_daily_data: EventRequest,
+        user: User,
+        mocker: MockerFixture,
+    ):
+        mocker.patch.object(settings.schedule, "extended_shapes", True)
+        client.login(user)
+        data = event_daily_data.model_dump()
+        data["periodicity"]["type"] = constants.PeriodicityType.WEEKLY
+        data["periodicity"]["selected_date"] = data["periodicity"]["start_date"]
+        data["periodicity"]["weekdays"], data["periodicity"]["interval"] = [1, 4], 2
+        data["length_days"] = 2
+        response = await client.post(self.schedule_url.format(applet_id=applet.id), data=data)
+        assert response.status_code == http.HTTPStatus.CREATED
+        event_id = response.json()["result"]["id"]
+
+        response = await client.get(f"{self.schedule_url.format(applet_id=applet.id)}/history")
+        assert response.status_code == http.HTTPStatus.OK
+        rows = [row for row in response.json()["result"] if row["eventId"] == event_id]
+        assert len(rows) == 1
+        assert (rows[0]["weekdays"], rows[0]["interval"], rows[0]["lengthDays"]) == ([1, 4], 2, 2)
+
+        # The devices' history of the same event, recorded when a device fetches its schedules.
+        response = await client.get(self.respondent_schedules_user_two_weeks_url, headers={"Device-Id": "device"})
+        assert response.status_code == http.HTTPStatus.OK
+        response = await client.get(f"{self.schedule_url.format(applet_id=applet.id)}/device_history")
+        assert response.status_code == http.HTTPStatus.OK
+        rows = [row for row in response.json()["result"] if row["eventId"] == event_id]
+        assert len(rows) == 1
+        assert (rows[0]["weekdays"], rows[0]["interval"], rows[0]["lengthDays"]) == ([1, 4], 2, 2)
+
+    @pytest.mark.parametrize("individual", (False, True))
+    @pytest.mark.parametrize("opened_days_ago, served", ((3, True), (6, True), (7, False)))
+    async def test_respondent_schedules_keep_a_one_off_window_until_it_closes(
+        self,
+        client: TestClient,
+        applet: AppletFull,
+        event_daily_data: EventRequest,
+        user: User,
+        mocker: MockerFixture,
+        individual: bool,
+        opened_days_ago: int,
+        served: bool,
+    ):
+        # A 5-day window. The endpoint keeps what closed up to 2 days ago, so it goes 7 days after it opened.
+        mocker.patch.object(settings.schedule, "extended_shapes", True)
+        client.login(user)
+        data = event_daily_data.model_dump()
+        opened = datetime.date.today() - datetime.timedelta(days=opened_days_ago)
+        data["periodicity"] = {"type": constants.PeriodicityType.ONCE, "selected_date": opened}
+        data["length_days"] = 4
+        data["respondent_id"] = user.id if individual else None
+        response = await client.post(self.schedule_url.format(applet_id=applet.id), data=data)
+        assert response.status_code == http.HTTPStatus.CREATED
+        event_id = response.json()["result"]["id"]
+
+        response = await client.get(self.respondent_schedules_user_two_weeks_url)
+        assert response.status_code == http.HTTPStatus.OK
+        events = [event["id"] for by_applet in response.json()["result"] for event in by_applet["events"]]
+        assert (event_id in events) is served
+
+    async def test_respondent_schedules_old_app_gets_a_shape_it_can_read(
+        self,
+        client: TestClient,
+        applet: AppletFull,
+        event_daily_data: EventRequest,
+        user: User,
+        mocker: MockerFixture,
+    ):
+        mocker.patch.object(settings.schedule, "extended_shapes", True)
+        mocker.patch.object(settings.schedule, "min_app_version_extended", "2.1.0")
+        client.login(user)
+        data = event_daily_data.model_dump()
+        data["periodicity"]["end_date"] = None
+        data["start_time"], data["end_time"], data["length_days"] = datetime.time(7, 30), datetime.time(8, 0), 2
+        response = await client.post(self.schedule_url.format(applet_id=applet.id), data=data)
+        assert response.status_code == http.HTTPStatus.CREATED
+        event_id = response.json()["result"]["id"]
+
+        def availability(response) -> tuple[dict, str | None]:
+            events = [e for e in response.json()["result"][0]["events"] if e["id"] == event_id]
+            assert len(events) == 1
+            return events[0]["availability"], events[0]["selectedDate"]
+
+        current, _ = availability(
+            await client.get(self.respondent_schedules_user_two_weeks_url, headers={"App-Version": "2.1.0"})
+        )
+        assert (current["periodicityType"], current["lengthDays"]) == ("DAILY", 2)
+
+        unversioned, _ = availability(await client.get(self.respondent_schedules_user_two_weeks_url))
+        assert unversioned == current
+
+        old, selected_date = availability(
+            await client.get(self.respondent_schedules_user_two_weeks_url, headers={"App-Version": "2.0.9"})
+        )
+        assert (old["periodicityType"], selected_date) == ("DAILY", None)
+        assert (old["timeFrom"], old["timeTo"]) == ({"hours": 7, "minutes": 30}, {"hours": 7, "minutes": 29})
+        assert (old["startDate"], old["endDate"], old["lengthDays"]) == (current["startDate"], None, 1)
+
+        # Every 2 days is a repeat it can't read: one ONCE event for the next window.
+        data["periodicity"]["interval"] = 2
+        for create_only in ("activity_id", "flow_id", "respondent_id"):
+            del data[create_only]
+        response = await client.put(
+            self.schedule_detail_url.format(applet_id=applet.id, event_id=event_id),
+            data=data,
+        )
+        assert response.status_code == http.HTTPStatus.OK
+        old, selected_date = availability(
+            await client.get(self.respondent_schedules_user_two_weeks_url, headers={"App-Version": "2.0.9"})
+        )
+        assert (old["periodicityType"], old["interval"]) == ("ONCE", 1)
+        assert selected_date is not None
