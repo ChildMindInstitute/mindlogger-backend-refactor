@@ -233,6 +233,14 @@ CASES: list[tuple[str, list[str], dict[str, Any], tuple[str, str], list[str]]] =
         ["2026-03-07T02:30", "2026-03-08T03:30", "2026-03-08T05:00", "2026-03-09T02:30"],
     ),
     (
+        # A 5-day window read on its third day: it opened before the range and is still open.
+        "once multi-day, read on day 3",
+        ["once", "multi-day"],
+        _event("ONCE", "09:00", "17:00", selected="2026-12-01", length_days=4),
+        ("2026-12-03T00:00", "2026-12-18T00:00"),
+        ["2026-12-03T00:00", "2026-12-03T12:00", "2026-12-05T16:59", "2026-12-05T17:00"],
+    ),
+    (
         "legacy equal times never open",
         ["daily", "legacy"],
         _event("DAILY", "09:00", "09:00", start="2026-12-01", end="2026-12-03", length_days=0),

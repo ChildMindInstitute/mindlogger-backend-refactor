@@ -1539,6 +1539,36 @@ class TestSchedule:
         assert len(rows) == 1
         assert (rows[0]["weekdays"], rows[0]["interval"], rows[0]["lengthDays"]) == ([1, 4], 2, 2)
 
+    @pytest.mark.parametrize("individual", (False, True))
+    @pytest.mark.parametrize("opened_days_ago, served", ((3, True), (6, True), (7, False)))
+    async def test_respondent_schedules_keep_a_one_off_window_until_it_closes(
+        self,
+        client: TestClient,
+        applet: AppletFull,
+        event_daily_data: EventRequest,
+        user: User,
+        mocker: MockerFixture,
+        individual: bool,
+        opened_days_ago: int,
+        served: bool,
+    ):
+        # A 5-day window. The endpoint keeps what closed up to 2 days ago, so it goes 7 days after it opened.
+        mocker.patch.object(settings.schedule, "extended_shapes", True)
+        client.login(user)
+        data = event_daily_data.model_dump()
+        opened = datetime.date.today() - datetime.timedelta(days=opened_days_ago)
+        data["periodicity"] = {"type": constants.PeriodicityType.ONCE, "selected_date": opened}
+        data["length_days"] = 4
+        data["respondent_id"] = user.id if individual else None
+        response = await client.post(self.schedule_url.format(applet_id=applet.id), data=data)
+        assert response.status_code == http.HTTPStatus.CREATED
+        event_id = response.json()["result"]["id"]
+
+        response = await client.get(self.respondent_schedules_user_two_weeks_url)
+        assert response.status_code == http.HTTPStatus.OK
+        events = [event["id"] for by_applet in response.json()["result"] for event in by_applet["events"]]
+        assert (event_id in events) is served
+
     async def test_respondent_schedules_old_app_gets_the_extended_shape_as_its_next_window(
         self,
         client: TestClient,

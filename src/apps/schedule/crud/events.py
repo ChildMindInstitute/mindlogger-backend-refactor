@@ -221,7 +221,8 @@ class EventCRUD(BaseCRUD[EventSchema]):
                     and_(
                         EventSchema.periodicity == PeriodicityType.ONCE,
                         EventSchema.selected_date <= max_start_date,
-                        EventSchema.selected_date >= min_end_date,
+                        # The day the window closes, not the day it opens: a long one may still be open.
+                        EventSchema.selected_date + func.coalesce(EventSchema.length_days, 0) >= min_end_date,
                     ),
                 )
             )
@@ -449,7 +450,8 @@ class EventCRUD(BaseCRUD[EventSchema]):
                     and_(
                         EventSchema.periodicity == PeriodicityType.ONCE,
                         EventSchema.selected_date <= max_start_date,
-                        EventSchema.selected_date >= min_end_date,
+                        # The day the window closes, not the day it opens: a long one may still be open.
+                        EventSchema.selected_date + func.coalesce(EventSchema.length_days, 0) >= min_end_date,
                     ),
                 )
             )
