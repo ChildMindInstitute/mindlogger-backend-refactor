@@ -666,3 +666,35 @@ def test_event_always_available_takes_no_length_days(event_always_data: EventReq
 def test_periodicity_interval_must_fit_its_column(interval: int):
     with pytest.raises(errors.IntervalRangeError):
         PeriodicityRequest(type=PeriodicityType.DAILY, start_date=datetime.date(2026, 12, 1), interval=interval)
+
+
+@pytest.mark.parametrize("aware", ("start_time", "end_time", "at_time", "from_time", "to_time", "reminder_time"))
+@pytest.mark.parametrize("overnight", (False, True))
+def test_event_notifications_are_checked_with_mixed_naive_and_aware_times(
+    event_daily_data: EventRequest, aware: str, overnight: bool
+):
+    # Each time in turn is UTC-aware beside naive ones, for a window that holds them all.
+    times = dict(
+        start_time=datetime.time(20, 0) if overnight else datetime.time(9, 0),
+        end_time=datetime.time(19, 0) if overnight else datetime.time(17, 0),
+        at_time=datetime.time(10, 0),
+        from_time=datetime.time(11, 0),
+        to_time=datetime.time(12, 0),
+        reminder_time=datetime.time(13, 0),
+    )
+    times[aware] = times[aware].replace(tzinfo=datetime.UTC)
+    data = event_daily_data.model_dump() | dict(start_time=times["start_time"], end_time=times["end_time"])
+    data["notification"] = Notification(
+        notifications=[
+            NotificationSettingRequest(trigger_type=NotificationTriggerType.FIXED, at_time=times["at_time"]),
+            NotificationSettingRequest(
+                trigger_type=NotificationTriggerType.RANDOM, from_time=times["from_time"], to_time=times["to_time"]
+            ),
+        ],
+        reminder=ReminderSettingRequest(activity_incomplete=0, reminder_time=times["reminder_time"]),
+    )
+    EventRequest(**data)
+
+    data["notification"].notifications[0].at_time = datetime.time(19, 30, tzinfo=datetime.UTC)
+    with pytest.raises(errors.UnavailableActivityOrFlowError):
+        EventRequest(**data)

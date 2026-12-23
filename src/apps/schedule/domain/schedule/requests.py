@@ -36,6 +36,10 @@ __all__ = [
 ]
 
 
+def _clock(value: time | None) -> time:
+    return wall_clock(cast(time, value))
+
+
 class PeriodicityRequest(BasePeriodicity, PublicModel):
     pass
 
@@ -79,10 +83,13 @@ class EventUpdateRequest(BaseEvent, InternalModel):
             if not start_time or not end_time or not isinstance(self.access_before_schedule, bool):
                 raise StartEndTimeAccessBeforeScheduleCaseError()
 
+            # Every comparison below is by the wall clock: a request may mix naive and UTC-aware times.
+            start_time, end_time = wall_clock(start_time), wall_clock(end_time)
+
             if self.length_days is None:
                 if start_time == end_time:
                     raise StartEndTimeEqualError()
-            elif self.length_days == 0 and wall_clock(end_time) <= wall_clock(start_time):
+            elif self.length_days == 0 and end_time <= start_time:
                 raise SameDayWindowTimesError()
 
             # A window of 24 hours or more covers every time of day, so any notification time falls inside it.
@@ -98,34 +105,32 @@ class EventUpdateRequest(BaseEvent, InternalModel):
                         # keep same logic if the event is not cross-day
                         if start_time < end_time:
                             if notification.trigger_type == NotificationTriggerType.FIXED and (
-                                cast(time, notification.at_time) < start_time
-                                or cast(time, notification.at_time) > end_time
+                                _clock(notification.at_time) < start_time or _clock(notification.at_time) > end_time
                             ):
                                 raise UnavailableActivityOrFlowError()
 
                             if notification.trigger_type == NotificationTriggerType.RANDOM and (
-                                cast(time, notification.from_time) < start_time
-                                or cast(time, notification.from_time) > end_time
-                                or cast(time, notification.to_time) < start_time
-                                or cast(time, notification.to_time) > end_time
+                                _clock(notification.from_time) < start_time
+                                or _clock(notification.from_time) > end_time
+                                or _clock(notification.to_time) < start_time
+                                or _clock(notification.to_time) > end_time
                             ):
                                 raise UnavailableActivityOrFlowError()
                         # logic for cross-day events
                         else:
                             if notification.trigger_type == NotificationTriggerType.FIXED and (
-                                cast(time, notification.at_time) < start_time
-                                and cast(time, notification.at_time) > end_time
+                                _clock(notification.at_time) < start_time and _clock(notification.at_time) > end_time
                             ):
                                 raise UnavailableActivityOrFlowError()
 
                             if notification.trigger_type == NotificationTriggerType.RANDOM and (
                                 (
-                                    cast(time, notification.from_time) < start_time
-                                    and cast(time, notification.from_time) > end_time
+                                    _clock(notification.from_time) < start_time
+                                    and _clock(notification.from_time) > end_time
                                 )
                                 or (
-                                    cast(time, notification.to_time) < start_time
-                                    and cast(time, notification.to_time) > end_time
+                                    _clock(notification.to_time) < start_time
+                                    and _clock(notification.to_time) > end_time
                                 )
                             ):
                                 raise UnavailableActivityOrFlowError()
@@ -134,10 +139,10 @@ class EventUpdateRequest(BaseEvent, InternalModel):
                     reminder = self.notification.reminder
                     # keep same logic if the event is not cross-day
                     if start_time < end_time:
-                        if reminder.reminder_time < start_time or reminder.reminder_time > end_time:
+                        if _clock(reminder.reminder_time) < start_time or _clock(reminder.reminder_time) > end_time:
                             raise UnavailableActivityOrFlowError()
                     else:
-                        if reminder.reminder_time < start_time and reminder.reminder_time > end_time:
+                        if _clock(reminder.reminder_time) < start_time and _clock(reminder.reminder_time) > end_time:
                             raise UnavailableActivityOrFlowError()
         elif start_time == end_time:
             # Unchanged for AlwaysAvailable: equal times (both unset included) are refused, as before.
