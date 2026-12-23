@@ -22,6 +22,7 @@ from apps.schedule.crud.user_device_events_history import UserDeviceEventsHistor
 from apps.schedule.domain import constants
 from apps.schedule.domain.constants import EventType
 from apps.schedule.domain.schedule import (
+    EventCreate,
     EventRequest,
     EventUpdate,
     EventUpdateRequest,
@@ -36,6 +37,7 @@ from apps.schedule.errors import (
     ActivityOrFlowNotFoundError,
     EventAlwaysAvailableExistsError,
     ExtendedScheduleNotEnabledError,
+    LengthDaysPeriodicityError,
     StartEndTimeEqualError,
 )
 from apps.schedule.service.schedule import ScheduleService
@@ -1462,6 +1464,55 @@ class TestSchedule:
         response = await client.post(self.schedule_url.format(applet_id=applet.id), data=data)
         assert response.status_code == http.HTTPStatus.UNPROCESSABLE_ENTITY
         assert response.json()["result"][0]["message"] == ExtendedScheduleNotEnabledError.message
+
+    @pytest.mark.parametrize(
+        "fields",
+        (
+            {"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "interval": 2},
+            {"periodicity": "WEEKLY", "selected_date": datetime.date(2026, 12, 1), "weekdays": [1, 4]},
+            {"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "length_days": 3},
+            {"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "length_days": 1},
+        ),
+    )
+    async def test_extended_shape_built_directly_is_not_stored_while_disabled(
+        self, session: AsyncSession, applet: AppletFull, mocker: MockerFixture, fields: dict
+    ):
+        # Past the request checks: the CRUD is the last stop before the table, for a new row and for an update.
+        event = EventUpdate(
+            applet_id=applet.id,
+            activity_id=applet.activities[0].id,
+            event_type=EventType.ACTIVITY,
+            start_time=datetime.time(9, 0),
+            end_time=datetime.time(17, 0),
+            timer_type=constants.TimerType.NOT_SET,
+            **fields,
+        )
+        crud = EventCRUD(session)
+        with pytest.raises(ExtendedScheduleNotEnabledError):
+            await crud.save(event)
+
+        mocker.patch.object(settings.schedule, "extended_shapes", True)
+        saved = await crud.save(event)
+
+        mocker.patch.object(settings.schedule, "extended_shapes", False)
+        with pytest.raises(ExtendedScheduleNotEnabledError):
+            await crud.update(saved.id, event)
+        # Saved while the setting was on, it still loads after it is turned off.
+        assert (await crud.get_by_id(saved.id)).length_days == saved.length_days
+
+    async def test_always_available_built_directly_is_not_stored_with_length_days(
+        self, session: AsyncSession, applet: AppletFull
+    ):
+        event = EventCreate(
+            applet_id=applet.id,
+            activity_id=applet.activities[0].id,
+            event_type=EventType.ACTIVITY,
+            periodicity=constants.PeriodicityType.ALWAYS,
+            timer_type=constants.TimerType.NOT_SET,
+            length_days=3,
+        )
+        with pytest.raises(LengthDaysPeriodicityError):
+            await EventCRUD(session).save(event)
 
     async def test_schedule_history_export_carries_weekdays_interval_and_length_days(
         self,

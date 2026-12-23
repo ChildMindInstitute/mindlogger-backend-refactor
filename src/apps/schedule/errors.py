@@ -112,6 +112,10 @@ class IntervalPeriodicityError(FieldError):
     message = _("interval must be 1 for ONCE, MONTHLY and ALWAYS periodicity.")
 
 
+class IntervalRangeError(FieldError):
+    message = _("interval must be between 1 and 32767.")
+
+
 class IntervalStartDateRequiredError(FieldError):
     message = _("startDate is required when interval is greater than 1.")
 
@@ -120,9 +124,13 @@ class LengthDaysRangeError(FieldError):
     message = _("length_days must be between 0 and 30.")
 
 
+class LengthDaysPeriodicityError(FieldError):
+    message = _("length_days can't be set for ALWAYS periodicity.")
+
+
 class SameDayWindowTimesError(FieldError):
     message = _("A window that closes on the day it opens needs end_time after start_time.")
 
 
 class ExtendedScheduleNotEnabledError(FieldError):
-    message = _("Repeating every N, several weekdays and windows longer than a day are not enabled yet.")
+    message = _("Repeating every N, several weekdays and windows of 24 hours or more are not enabled yet.")

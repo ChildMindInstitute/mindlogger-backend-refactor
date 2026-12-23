@@ -10,11 +10,13 @@ from apps.schedule.domain.schedule.base import (
     BaseNotificationSetting,
     BasePeriodicity,
     BaseReminderSetting,
+    lasts_a_day,
     wall_clock,
 )
 from apps.schedule.errors import (
     ActivityOrFlowRequiredError,
     ExtendedScheduleNotEnabledError,
+    LengthDaysPeriodicityError,
     OneTimeCompletionCaseError,
     SameDayWindowTimesError,
     StartEndTimeAccessBeforeScheduleCaseError,
@@ -82,13 +84,12 @@ class EventUpdateRequest(BaseEvent, InternalModel):
                     raise StartEndTimeEqualError()
             elif self.length_days == 0 and wall_clock(end_time) <= wall_clock(start_time):
                 raise SameDayWindowTimesError()
-            length_days = cast(int, self.effective_length_days)
-
-            if (length_days > 1 or self.periodicity.is_extended) and not settings.schedule.extended_shapes:
-                raise ExtendedScheduleNotEnabledError()
 
             # A window of 24 hours or more covers every time of day, so any notification time falls inside it.
-            covers_whole_day = length_days > 1 or (length_days == 1 and wall_clock(end_time) >= wall_clock(start_time))
+            covers_whole_day = lasts_a_day(start_time, end_time, self.effective_length_days)
+
+            if (covers_whole_day or self.periodicity.is_extended) and not settings.schedule.extended_shapes:
+                raise ExtendedScheduleNotEnabledError()
 
             # validate notification time
             if self.notification and not covers_whole_day:
@@ -141,6 +142,8 @@ class EventUpdateRequest(BaseEvent, InternalModel):
         elif start_time == end_time:
             # Unchanged for AlwaysAvailable: equal times (both unset included) are refused, as before.
             raise StartEndTimeEqualError()
+        elif self.length_days is not None:
+            raise LengthDaysPeriodicityError()
 
         return self
 

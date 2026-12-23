@@ -8,6 +8,7 @@ from apps.schedule.errors import (
     AtTimeFieldRequiredError,
     FromTimeToTimeRequiredError,
     IntervalPeriodicityError,
+    IntervalRangeError,
     IntervalStartDateRequiredError,
     LengthDaysRangeError,
     SelectedDateRequiredError,
@@ -28,6 +29,22 @@ def wall_clock(value: time) -> time:
 
 # The longest window, in days after the day it opens (the admin's "Days after start" field offers 0 to 30).
 MAX_LENGTH_DAYS = 30
+
+# The largest `interval` its smallint column holds.
+MAX_INTERVAL = 32767
+
+
+def lasts_a_day(start_time: time | None, end_time: time | None, length_days: int | None) -> bool:
+    """Whether a window is open for 24 hours or more. The original model's time pair always closes sooner."""
+    if not length_days or start_time is None or end_time is None:
+        return False
+    return length_days > 1 or wall_clock(end_time) >= wall_clock(start_time)
+
+
+def repeats_beyond_original(periodicity: PeriodicityType | str, interval: int, weekdays: list[int] | None) -> bool:
+    """Whether a rule repeats in a way the original model can't hold: every N, or on several chosen weekdays."""
+    return interval > 1 or (periodicity == PeriodicityType.WEEKLY and len(set(weekdays or [])) > 1)
+
 
 # Pydantic v1 sent seconds to the client.  Use this to maintain API contract with older clients.
 TimedeltaSeconds = Annotated[
@@ -84,8 +101,8 @@ class BasePeriodicity(BaseModel):
             elif self.type != PeriodicityType.WEEKLY:
                 raise WeekdaysPeriodicityError()
 
-        if self.interval < 1:
-            raise IntervalPeriodicityError()
+        if not 1 <= self.interval <= MAX_INTERVAL:
+            raise IntervalRangeError()
         if self.interval > 1:
             if self.type not in (PeriodicityType.DAILY, PeriodicityType.WEEKLY):
                 raise IntervalPeriodicityError()
@@ -111,7 +128,7 @@ class BasePeriodicity(BaseModel):
     @property
     def is_extended(self) -> bool:
         """Whether the rule needs a client that reads weekdays and interval: the original model can't hold it."""
-        return self.interval > 1 or (self.type == PeriodicityType.WEEKLY and len(self.effective_weekdays or []) > 1)
+        return repeats_beyond_original(self.type, self.interval, self.effective_weekdays)
 
 
 class BaseEvent(BaseModel):

@@ -13,6 +13,7 @@ from apps.schedule.db.schemas import (
     EventSchema,
 )
 from apps.schedule.domain.constants import EventType, PeriodicityType
+from apps.schedule.domain.schedule.base import lasts_a_day, repeats_beyond_original
 from apps.schedule.domain.schedule.internal import (
     Event,
     EventCreate,
@@ -23,12 +24,28 @@ from apps.schedule.domain.schedule.public import ActivityEventCount, FlowEventCo
 from apps.schedule.errors import (
     EventError,
     EventNotFoundError,
+    ExtendedScheduleNotEnabledError,
+    LengthDaysPeriodicityError,
 )
 from apps.workspaces.db.schemas import UserAppletAccessSchema
 from apps.workspaces.domain.constants import Role
+from config import settings
 from infrastructure.database import BaseCRUD
 
 __all__ = ["EventCRUD"]
+
+
+def _check_shape(schema: EventCreate) -> None:
+    """Refuse a schedule that may not be stored, whichever path built it. Requests are checked before they get here;
+    this also covers events built directly. It sits on the writes and not on the model, which reads rows too: with
+    the setting turned off again, schedules saved while it was on must still load."""
+    if schema.periodicity == PeriodicityType.ALWAYS and schema.length_days is not None:
+        raise LengthDaysPeriodicityError()
+    extended = repeats_beyond_original(schema.periodicity, schema.interval, schema.weekdays) or lasts_a_day(
+        schema.start_time, schema.end_time, schema.length_days
+    )
+    if extended and not settings.schedule.extended_shapes:
+        raise ExtendedScheduleNotEnabledError()
 
 
 class EventCRUD(BaseCRUD[EventSchema]):
@@ -36,6 +53,7 @@ class EventCRUD(BaseCRUD[EventSchema]):
 
     async def save(self, schema: EventCreate) -> Event:
         """Return event instance and the created information."""
+        _check_shape(schema)
 
         try:
             instance: EventSchema = await self._create(EventSchema(**schema.model_dump()))
@@ -97,6 +115,7 @@ class EventCRUD(BaseCRUD[EventSchema]):
 
     async def update(self, pk: uuid.UUID, schema: EventUpdate) -> Event:
         """Update event by event id."""
+        _check_shape(schema)
         event_schema = EventSchema(**schema.model_dump())
 
         dict_values = dict(event_schema)

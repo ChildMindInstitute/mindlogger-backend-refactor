@@ -4,6 +4,7 @@ from typing import cast
 
 import pytest
 from pytest import FixtureRequest
+from pytest_mock import MockerFixture
 
 from apps.schedule import errors
 from apps.schedule.domain.constants import EventType, NotificationTriggerType, PeriodicityType, TimerType
@@ -17,6 +18,7 @@ from apps.schedule.domain.schedule import (
 )
 from apps.schedule.domain.schedule.internal import EventCreate
 from apps.shared.exception import FieldError
+from config import settings
 
 
 @pytest.fixture
@@ -608,3 +610,45 @@ def test_event_mixed_naive_and_aware_times_derive_length_days(
         activity_id=uuid.uuid4(),
     )
     assert written.length_days == length_days
+
+
+@pytest.mark.parametrize(
+    "start_time, end_time, length_days",
+    (
+        (datetime.time(0, 0), datetime.time(0, 0), 1),  # all day
+        (datetime.time(9, 0), datetime.time(9, 0), 1),
+        (datetime.time(9, 0), datetime.time(18, 0), 1),
+        (datetime.time(9, 0), datetime.time(8, 0), 2),
+    ),
+)
+def test_event_window_of_24_hours_or_more_needs_the_setting(
+    event_daily_data: EventRequest,
+    mocker: MockerFixture,
+    start_time: datetime.time,
+    end_time: datetime.time,
+    length_days: int,
+):
+    data = event_daily_data.model_dump() | dict(start_time=start_time, end_time=end_time, length_days=length_days)
+    with pytest.raises(errors.ExtendedScheduleNotEnabledError):
+        EventRequest(**data)
+    mocker.patch.object(settings.schedule, "extended_shapes", True)
+    assert EventRequest(**data).effective_length_days == length_days
+
+
+def test_event_overnight_window_does_not_need_the_setting(event_daily_data: EventRequest):
+    data = event_daily_data.model_dump()
+    data |= dict(start_time=datetime.time(9, 0), end_time=datetime.time(8, 59), length_days=1)
+    assert EventRequest(**data).effective_length_days == 1
+
+
+@pytest.mark.parametrize("length_days", (0, 1, 3))
+def test_event_always_available_takes_no_length_days(event_always_data: EventRequest, length_days: int):
+    data = event_always_data.model_dump() | dict(length_days=length_days)
+    with pytest.raises(errors.LengthDaysPeriodicityError):
+        EventRequest(**data)
+
+
+@pytest.mark.parametrize("interval", (0, 32768))
+def test_periodicity_interval_must_fit_its_column(interval: int):
+    with pytest.raises(errors.IntervalRangeError):
+        PeriodicityRequest(type=PeriodicityType.DAILY, start_date=datetime.date(2026, 12, 1), interval=interval)
