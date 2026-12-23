@@ -241,6 +241,24 @@ CASES: list[tuple[str, list[str], dict[str, Any], tuple[str, str], list[str]]] =
         ["2026-12-03T00:00", "2026-12-03T12:00", "2026-12-05T16:59", "2026-12-05T17:00"],
     ),
     (
+        # Sunday is the last day of the start date's Monday week, so that week is on. Counted in weeks that start on
+        # Sunday it would open on the 13th and the 27th instead.
+        "every 2 weeks on Sunday, from a Wednesday",
+        ["weekly", "interval", "week-start"],
+        _event(
+            "WEEKLY",
+            "09:00",
+            "17:00",
+            start="2026-12-02",
+            selected="2026-12-06",
+            weekdays=[7],
+            interval=2,
+            length_days=0,
+        ),
+        ("2026-11-30T00:00", "2027-01-11T00:00"),
+        ["2026-12-06T12:00", "2026-12-13T12:00", "2026-12-20T12:00"],
+    ),
+    (
         "legacy equal times never open",
         ["daily", "legacy"],
         _event("DAILY", "09:00", "09:00", start="2026-12-01", end="2026-12-03", length_days=0),

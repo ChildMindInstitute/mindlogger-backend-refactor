@@ -43,6 +43,15 @@ def test_every_2_weeks_counts_monday_weeks_from_the_start_date():
     assert days == ["2026-12-05", "2026-12-14", "2026-12-19", "2026-12-28", "2027-01-02"]
 
 
+def test_every_2_weeks_counts_sunday_as_the_last_day_of_its_week():
+    # Start Wednesday Dec 2: Sunday Dec 6 ends the same Monday week, so it is on.
+    rule = Rule(
+        SCHEDULED, PeriodicityType.WEEKLY, T(9), T(10), start_date=datetime.date(2026, 12, 2), weekdays=(7,), interval=2
+    )
+    days = [d.date().isoformat() for d in opens(rule, D(2026, 11, 30), D(2027, 1, 11))]
+    assert days == ["2026-12-06", "2026-12-20", "2027-01-03"]
+
+
 def test_monthly_31st_clamps_to_short_months_and_comes_back():
     rule = Rule(SCHEDULED, PeriodicityType.MONTHLY, T(9), T(10), selected_date=datetime.date(2026, 1, 31))
     days = [d.date().isoformat() for d in opens(rule, D(2026, 1, 1), D(2026, 6, 1))]
