@@ -1580,7 +1580,7 @@ class TestSchedule:
         events = [event["id"] for by_applet in response.json()["result"] for event in by_applet["events"]]
         assert (event_id in events) is served
 
-    async def test_respondent_schedules_old_app_gets_the_extended_shape_as_its_next_window(
+    async def test_respondent_schedules_old_app_gets_a_shape_it_can_read(
         self,
         client: TestClient,
         applet: AppletFull,
@@ -1614,7 +1614,21 @@ class TestSchedule:
         old, selected_date = availability(
             await client.get(self.respondent_schedules_user_two_weeks_url, headers={"App-Version": "2.0.9"})
         )
-        assert old["periodicityType"] == "ONCE"
-        assert (old["timeFrom"], old["timeTo"]) == ({"hours": 7, "minutes": 30}, {"hours": 23, "minutes": 59})
-        assert (old["startDate"], old["endDate"], old["lengthDays"]) == (None, None, 0)
+        assert (old["periodicityType"], selected_date) == ("DAILY", None)
+        assert (old["timeFrom"], old["timeTo"]) == ({"hours": 7, "minutes": 30}, {"hours": 7, "minutes": 29})
+        assert (old["startDate"], old["endDate"], old["lengthDays"]) == (current["startDate"], None, 1)
+
+        # Every 2 days is a repeat it can't read: one ONCE event for the next window.
+        data["periodicity"]["interval"] = 2
+        for create_only in ("activity_id", "flow_id", "respondent_id"):
+            del data[create_only]
+        response = await client.put(
+            self.schedule_detail_url.format(applet_id=applet.id, event_id=event_id),
+            data=data,
+        )
+        assert response.status_code == http.HTTPStatus.OK
+        old, selected_date = availability(
+            await client.get(self.respondent_schedules_user_two_weeks_url, headers={"App-Version": "2.0.9"})
+        )
+        assert (old["periodicityType"], old["interval"]) == ("ONCE", 1)
         assert selected_date is not None

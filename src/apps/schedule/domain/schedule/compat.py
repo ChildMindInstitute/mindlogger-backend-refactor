@@ -1,28 +1,41 @@
 """What an app too old to read weekdays, interval and lengthDays gets instead of a schedule it would misread.
 
 Those apps drop fields they don't know and read the rest the old way, so a 5-day window would show as one day and
-"every 2 weeks" as every week, with no error. Below the configured app version, such a schedule is sent as a ONCE
-event for its current or next window, with the real event id so answers still belong to it. That is exact for a
-window of up to 24 hours. A longer one is cut to the day it opens, which errs toward less availability, not more.
-The app shows the following window only after it fetches schedules again.
+"every 2 weeks" as every week, with no error. Below the configured app version, such a schedule is sent in a shape the
+old fields can hold, with the real event id so answers still belong to it:
+
+- A window of 24 hours or more closes a minute short of 24 hours after it opens (an all-day window at 23:59, as all-day
+  schedules always have), and the event keeps its repeat.
+- A repeat the old fields can't hold (every N, several weekdays) becomes a ONCE event for its current or next window.
+  The app shows the following window only after it fetches schedules again.
+
+Both err toward less availability, never more: what is sent always lies inside a real window.
 """
 
 import datetime
 import re
-import zoneinfo
+
+from dateutil import tz
 
 from apps.schedule.domain.constants import PeriodicityType
+from apps.schedule.domain.schedule.base import lasts_a_day
 from apps.schedule.domain.schedule.occurrences import Rule, expand
 from apps.schedule.domain.schedule.public import EventAvailabilityDto, HourMinute, ScheduleEventDto
 
 _DAY = datetime.timedelta(days=1)
-_SEARCH_AHEAD = datetime.timedelta(days=400)
+_LONGEST_OLD_WINDOW = _DAY - datetime.timedelta(minutes=1)
 
 
 def parse_version(value: str | None) -> tuple[int, ...] | None:
-    """'2.0.1' as (2, 0, 1); anything without a leading dotted number is None."""
+    """'2.0.1' as (2, 0, 1); anything without a leading dotted number is None. Trailing zeros don't count, so '2.1'
+    is '2.1.0'. A suffix doesn't either: '2.1.0-beta' reads the same fields 2.1.0 does."""
     match = re.match(r"\s*(\d+(?:\.\d+)*)", value or "")
-    return tuple(int(part) for part in match.group(1).split(".")) if match else None
+    if not match:
+        return None
+    parts = [int(part) for part in match.group(1).split(".")]
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
 
 
 def needs_old_shape(app_version: str | None, min_version: str | None) -> bool:
@@ -32,28 +45,23 @@ def needs_old_shape(app_version: str | None, min_version: str | None) -> bool:
     return threshold is not None and version is not None and version < threshold
 
 
-def is_extended(availability: EventAvailabilityDto) -> bool:
-    """A schedule the old fields can't describe."""
-    weekly_set = availability.periodicityType == PeriodicityType.WEEKLY and len(availability.weekdays or []) > 1
-    return availability.interval > 1 or weekly_set or (availability.lengthDays or 0) > 1
-
-
 def local_now(time_zone: str | None) -> datetime.datetime:
-    """The participant's wall clock, from the X-Timezone header; UTC when it isn't sent."""
-    zone = zoneinfo.ZoneInfo(time_zone) if time_zone else datetime.UTC
+    """The participant's wall clock, from the X-Timezone header; UTC when it isn't sent. Read with the parser that
+    validates the header (get_local_tz), which takes offsets like GMT+5 that zoneinfo doesn't."""
+    zone = (tz.gettz(time_zone) if time_zone else None) or datetime.UTC
     return datetime.datetime.now(zone).replace(tzinfo=None)
 
 
-def old_shape(dto: ScheduleEventDto, now: datetime.datetime) -> ScheduleEventDto:
-    """dto as a ONCE event for its current or next window, if the old fields can't describe it; else unchanged."""
-    availability = dto.availability
-    if not is_extended(availability):
-        return dto
+def _hour_minute(value: datetime.time) -> HourMinute:
+    return HourMinute(hours=value.hour, minutes=value.minute)
 
+
+def _rule(dto: ScheduleEventDto) -> Rule:
     def iso(day: datetime.date | None) -> str | None:
         return day.isoformat() if day else None
 
-    rule = Rule.from_dto(
+    availability = dto.availability
+    return Rule.from_dto(
         {
             **availability.model_dump(exclude={"startDate", "endDate"}),
             "startDate": iso(availability.startDate),
@@ -62,33 +70,71 @@ def old_shape(dto: ScheduleEventDto, now: datetime.datetime) -> ScheduleEventDto
         iso(dto.selectedDate),
         dto.availabilityType,
     )
-    occurrences = expand(rule, now - _DAY, now + _SEARCH_AHEAD).occurrences
-    upcoming = next(((opens, closes) for opens, closes in occurrences if closes > now), None)
-    if upcoming is None:
+
+
+def _current_or_next_window(rule: Rule, now: datetime.datetime) -> tuple[datetime.datetime, datetime.datetime] | None:
+    """The first window still to close, as long as the old app can show it: a long window already past its shortened
+    close gives way to the one after it."""
+    # It opens within one repeat of now, or of the start date if that is later. A few weeks are added for the rest of
+    # a week already begun and for a long window that gives way.
+    since = max(now - _DAY, datetime.datetime.combine(rule.start_date or now.date(), datetime.time()) - _DAY)
+    until = since + datetime.timedelta(days=7 * (rule.interval + 1) + 31)
+    windows = (
+        (opens, min(closes, opens + _LONGEST_OLD_WINDOW)) for opens, closes in expand(rule, since, until).occurrences
+    )
+    return next(((opens, closes) for opens, closes in windows if closes > now), None)
+
+
+def _as_next_window(dto: ScheduleEventDto, now: datetime.datetime) -> ScheduleEventDto:
+    rule = _rule(dto)
+    window = _current_or_next_window(rule, now)
+    if window is None:
         # Nothing left to open: a window on a day already past, which the old app never opens.
         opens = datetime.datetime.combine(now.date() - 2 * _DAY, rule.time_from)
-        upcoming = (opens, opens + datetime.timedelta(hours=1))
-    opens, closes = upcoming
-    if closes - opens > _DAY:
-        closes = datetime.datetime.combine(opens.date(), datetime.time(23, 59))
-    elif closes - opens == _DAY:
-        # The old fields can't hold equal times: a minute short of 24 hours.
-        closes -= datetime.timedelta(minutes=1)
-
-    return dto.model_copy(
-        update={
-            "selectedDate": opens.date(),
-            "availability": availability.model_copy(
-                update={
-                    "periodicityType": PeriodicityType.ONCE,
-                    "timeFrom": HourMinute(hours=opens.hour, minutes=opens.minute),
-                    "timeTo": HourMinute(hours=closes.hour, minutes=closes.minute),
-                    "startDate": None,
-                    "endDate": None,
-                    "weekdays": None,
-                    "interval": 1,
-                    "lengthDays": (closes.date() - opens.date()).days,
-                }
-            ),
-        }
+        window = (opens, opens + datetime.timedelta(hours=1))
+    opens, closes = window
+    return _update(
+        dto,
+        selectedDate=opens.date(),
+        periodicityType=PeriodicityType.ONCE,
+        timeTo=_hour_minute(closes.time()),
+        startDate=None,
+        endDate=None,
+        weekdays=None,
+        interval=1,
+        lengthDays=(closes.date() - opens.date()).days,
     )
+
+
+def _update(dto: ScheduleEventDto, selectedDate: datetime.date | None, **availability) -> ScheduleEventDto:
+    return dto.model_copy(
+        update={"selectedDate": selectedDate, "availability": dto.availability.model_copy(update=availability)}
+    )
+
+
+def _several_weekdays(availability: EventAvailabilityDto) -> bool:
+    return availability.periodicityType == PeriodicityType.WEEKLY and len(set(availability.weekdays or [])) > 1
+
+
+def old_shape(dto: ScheduleEventDto, now: datetime.datetime) -> ScheduleEventDto:
+    """dto in a shape the old fields can hold; unchanged if they already can."""
+    availability = dto.availability
+    if availability.interval > 1 or _several_weekdays(availability):
+        return _as_next_window(dto, now)
+
+    if availability.periodicityType == PeriodicityType.WEEKLY and availability.weekdays and dto.selectedDate:
+        # The old app repeats on selectedDate's weekday, so it must be the one in weekdays.
+        days_ahead = (availability.weekdays[0] - dto.selectedDate.isoweekday()) % 7
+        if days_ahead:
+            dto = _update(dto, selectedDate=dto.selectedDate + days_ahead * _DAY)
+
+    rule = _rule(dto)
+    if lasts_a_day(rule.time_from, rule.time_to, rule.length_days):
+        closes = datetime.datetime.combine(datetime.date.min, rule.time_from) + _LONGEST_OLD_WINDOW
+        dto = _update(
+            dto,
+            selectedDate=dto.selectedDate,
+            timeTo=_hour_minute(closes.time()),
+            lengthDays=(closes.date() - datetime.date.min).days,
+        )
+    return dto
