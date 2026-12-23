@@ -4,6 +4,7 @@ Each event goes through the export's own query and filter_events, so a field the
 """
 
 import datetime
+import uuid
 
 import pytest
 from pytest_mock import MockerFixture
@@ -147,10 +148,13 @@ async def test_event_is_exported_on_the_days_its_window_is_open(
         applet.id,
     )
 
-    query = get_user_activity_events if kind == "activity" else get_user_flow_events
+    async def exported_ids(day: datetime.date) -> list[uuid.UUID]:
+        if kind == "activity":
+            return [row.event_id for row in filter_events(await get_user_activity_events(session, day, applet.id), day)]
+        return [row.event_id for row in filter_events(await get_user_flow_events(session, day, applet.id), day)]
+
     exported = []
     for day in DECEMBER:
-        rows = filter_events(await query(session, day, applet.id), day)
-        if event.id in [row.event_id for row in rows]:
+        if event.id in await exported_ids(day):
             exported.append(day.day)
     assert exported == expected
