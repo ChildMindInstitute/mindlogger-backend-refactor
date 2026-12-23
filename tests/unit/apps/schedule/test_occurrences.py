@@ -117,6 +117,18 @@ def test_always_available_with_dates_opens_at_the_start_time_and_closes_at_the_e
     assert expand(rule, D(2026, 11, 1), D(2027, 1, 1)).windows == [(D(2026, 12, 1, 9), D(2026, 12, 6))]
 
 
+def test_always_available_with_access_before_the_start_opens_at_midnight_of_the_start_date():
+    rule = Rule(
+        AvailabilityType.ALWAYS_AVAILABLE,
+        PeriodicityType.ALWAYS,
+        T(9),
+        T(17),
+        start_date=datetime.date(2026, 12, 1),
+        access_before=True,
+    )
+    assert expand(rule, D(2026, 11, 1), D(2027, 1, 1)).windows == [(D(2026, 12, 1), None)]
+
+
 def test_legacy_equal_times_never_open():
     rule = Rule(SCHEDULED, PeriodicityType.DAILY, T(9), T(9), start_date=datetime.date(2026, 3, 1), length_days=0)
     assert expand(rule, D(2026, 3, 1), D(2026, 3, 5)).windows == []

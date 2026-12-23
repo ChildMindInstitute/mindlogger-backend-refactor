@@ -259,6 +259,13 @@ CASES: list[tuple[str, list[str], dict[str, Any], tuple[str, str], list[str]]] =
         ["2026-12-06T12:00", "2026-12-13T12:00", "2026-12-20T12:00"],
     ),
     (
+        "always available-from with access before start",
+        ["always", "access-before"],
+        _event("ALWAYS", "09:00", None, start="2026-12-01", access_before=True),
+        ("2026-11-15T00:00", "2026-12-15T00:00"),
+        ["2026-11-30T23:59", "2026-12-01T00:00", "2026-12-01T08:00", "2026-12-01T09:00"],
+    ),
+    (
         "legacy equal times never open",
         ["daily", "legacy"],
         _event("DAILY", "09:00", "09:00", start="2026-12-01", end="2026-12-03", length_days=0),

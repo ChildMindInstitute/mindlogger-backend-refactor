@@ -8,7 +8,7 @@ This is the reference for the rules the apps implement (the scheduling model pro
   the month, clamped to the month's last day. ONCE opens on selected_date.
 - A window must open inside the availability period (start_date to the end of end_date) and is cut at its end.
 - With access before the start, a window can be started from 00:00 of the day it opens; its identity stays the
-  instant it opens.
+  instant it opens. An always-available event with a start date then opens at 00:00 of it instead of at time_from.
 - Windows that overlap are continuously available. Windows that only touch stay apart.
 
 Everything is wall-clock arithmetic on naive values, as the apps read times on the participant's own clock, so the
@@ -150,7 +150,8 @@ def expand(rule: Rule, range_from: datetime.datetime, range_to: datetime.datetim
     )
 
     if rule.availability_type == AvailabilityType.ALWAYS_AVAILABLE or rule.periodicity == PeriodicityType.ALWAYS:
-        opens = datetime.datetime.combine(rule.start_date, rule.time_from) if rule.start_date else None
+        opens_at = datetime.time() if rule.access_before else rule.time_from
+        opens = datetime.datetime.combine(rule.start_date, opens_at) if rule.start_date else None
         overlaps = (period_end is None or period_end > range_from) and (opens is None or opens < range_to)
         return Expansion(occurrences=[], windows=[(opens, period_end)] if overlaps else [])
 
