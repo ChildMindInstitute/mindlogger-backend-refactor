@@ -123,7 +123,7 @@ class RawRow(PublicModel):
         )
         return (
             off_start_weekday
-            or repeats_beyond_original(self.event_type, self.interval, self.weekdays)
+            or repeats_beyond_original(self.event_type, self.interval, self.weekdays, self.rule_selected_date)
             or lasts_a_day(self.schedule_start_time, self.schedule_end_time, self.length_days)
         )
 

@@ -41,9 +41,16 @@ def lasts_a_day(start_time: time | None, end_time: time | None, length_days: int
     return length_days > 1 or wall_clock(end_time) >= wall_clock(start_time)
 
 
-def repeats_beyond_original(periodicity: PeriodicityType | str, interval: int, weekdays: list[int] | None) -> bool:
-    """Whether a rule repeats in a way the original model can't hold: every N, or on several chosen weekdays."""
-    return interval > 1 or (periodicity == PeriodicityType.WEEKLY and len(set(weekdays or [])) > 1)
+def repeats_beyond_original(
+    periodicity: PeriodicityType | str, interval: int, weekdays: list[int] | None, selected_date: date | None
+) -> bool:
+    """Whether a rule repeats in a way the original model can't hold: every N, or a WEEKLY event on anything but
+    selected_date's weekday, the only one that model repeats on."""
+    if interval > 1:
+        return True
+    if periodicity != PeriodicityType.WEEKLY or not weekdays or not selected_date:
+        return False
+    return set(weekdays) != {selected_date.isoweekday()}
 
 
 # Pydantic v1 sent seconds to the client.  Use this to maintain API contract with older clients.
@@ -128,7 +135,7 @@ class BasePeriodicity(BaseModel):
     @property
     def is_extended(self) -> bool:
         """Whether the rule needs a client that reads weekdays and interval: the original model can't hold it."""
-        return repeats_beyond_original(self.type, self.interval, self.effective_weekdays)
+        return repeats_beyond_original(self.type, self.interval, self.effective_weekdays, self.selected_date)
 
 
 class BaseEvent(BaseModel):

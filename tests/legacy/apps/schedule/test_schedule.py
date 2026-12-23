@@ -1470,6 +1470,8 @@ class TestSchedule:
         (
             {"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "interval": 2},
             {"periodicity": "WEEKLY", "selected_date": datetime.date(2026, 12, 1), "weekdays": [1, 4]},
+            # One weekday, but not selected_date's (a Tuesday), which is the one today's apps repeat on.
+            {"periodicity": "WEEKLY", "selected_date": datetime.date(2026, 12, 1), "weekdays": [1]},
             {"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "length_days": 3},
             {"periodicity": "DAILY", "start_date": datetime.date(2026, 12, 1), "length_days": 1},
         ),

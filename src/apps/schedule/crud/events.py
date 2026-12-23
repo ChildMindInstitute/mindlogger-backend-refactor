@@ -41,9 +41,9 @@ def _check_shape(schema: EventCreate) -> None:
     the setting turned off again, schedules saved while it was on must still load."""
     if schema.periodicity == PeriodicityType.ALWAYS and schema.length_days is not None:
         raise LengthDaysPeriodicityError()
-    extended = repeats_beyond_original(schema.periodicity, schema.interval, schema.weekdays) or lasts_a_day(
-        schema.start_time, schema.end_time, schema.length_days
-    )
+    extended = repeats_beyond_original(
+        schema.periodicity, schema.interval, schema.weekdays, schema.selected_date
+    ) or lasts_a_day(schema.start_time, schema.end_time, schema.length_days)
     if extended and not settings.schedule.extended_shapes:
         raise ExtendedScheduleNotEnabledError()
 

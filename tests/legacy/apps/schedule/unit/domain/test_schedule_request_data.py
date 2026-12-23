@@ -641,6 +641,20 @@ def test_event_overnight_window_does_not_need_the_setting(event_daily_data: Even
     assert EventRequest(**data).effective_length_days == 1
 
 
+def test_event_weekly_on_another_weekday_than_selected_date_needs_the_setting(
+    event_daily_data: EventRequest, mocker: MockerFixture
+):
+    data = event_daily_data.model_dump()
+    # selected_date is a Tuesday.
+    data["periodicity"] = dict(type=PeriodicityType.WEEKLY, selected_date=datetime.date(2026, 12, 1), weekdays=[2])
+    assert EventRequest(**data).periodicity.effective_weekdays == [2]
+    data["periodicity"]["weekdays"] = [1]
+    with pytest.raises(errors.ExtendedScheduleNotEnabledError):
+        EventRequest(**data)
+    mocker.patch.object(settings.schedule, "extended_shapes", True)
+    assert EventRequest(**data).periodicity.effective_weekdays == [1]
+
+
 @pytest.mark.parametrize("length_days", (0, 1, 3))
 def test_event_always_available_takes_no_length_days(event_always_data: EventRequest, length_days: int):
     data = event_always_data.model_dump() | dict(length_days=length_days)
