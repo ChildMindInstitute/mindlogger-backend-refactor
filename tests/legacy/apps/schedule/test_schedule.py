@@ -1120,7 +1120,7 @@ class TestSchedule:
         assert device_lucy in fcm_client.notifications
         assert len(fcm_client.notifications) == 1
         notification = fcm_client.notifications[device_lucy][0]
-        assert "Your schedule has been changed, click to update." in notification
+        assert "Your schedule has been changed, tap to update." in notification
 
     async def test_delete_by_id_individual_event__notification_sent_to_the_individual_respondent(
         self,
@@ -1139,7 +1139,7 @@ class TestSchedule:
         assert device_lucy in fcm_client.notifications
         assert len(fcm_client.notifications) == 1
         notification = fcm_client.notifications[device_lucy][0]
-        assert "Your schedule has been changed, click to update." in notification
+        assert "Your schedule has been changed, tap to update." in notification
 
     async def test_create_event_with_notifications(
         self,

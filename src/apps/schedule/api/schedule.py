@@ -54,8 +54,8 @@ async def schedule_create(
         if respondent_ids:
             await applet_service.send_notification_to_applet_respondents(
                 applet_id,
-                "Your schedule has been changed, click to update.",
-                "Your schedule has been changed, click to update.",
+                "Your schedule has been changed, tap to update.",
+                "Your schedule has been changed, tap to update.",
                 FirebaseNotificationType.SCHEDULE_UPDATED,
                 respondent_ids=respondent_ids,
             )
@@ -140,8 +140,8 @@ async def schedule_delete_all(
         if respondent_ids:
             await applet_service.send_notification_to_applet_respondents(
                 applet_id,
-                "Your schedule has been changed, click to update.",
-                "Your schedule has been changed, click to update.",
+                "Your schedule has been changed, tap to update.",
+                "Your schedule has been changed, tap to update.",
                 FirebaseNotificationType.SCHEDULE_UPDATED,
                 respondent_ids=respondent_ids,
             )
@@ -174,8 +174,8 @@ async def schedule_delete_by_id(
         if respondent_ids:
             await applet_service.send_notification_to_applet_respondents(
                 applet_id,
-                "Your schedule has been changed, click to update.",
-                "Your schedule has been changed, click to update.",
+                "Your schedule has been changed, tap to update.",
+                "Your schedule has been changed, tap to update.",
                 FirebaseNotificationType.SCHEDULE_UPDATED,
                 respondent_ids=respondent_ids,
             )
@@ -208,8 +208,8 @@ async def schedule_update(
         if respondent_ids:
             await applet_service.send_notification_to_applet_respondents(
                 applet_id,
-                "Your schedule has been changed, click to update.",
-                "Your schedule has been changed, click to update.",
+                "Your schedule has been changed, tap to update.",
+                "Your schedule has been changed, tap to update.",
                 FirebaseNotificationType.SCHEDULE_UPDATED,
                 respondent_ids=respondent_ids,
             )
@@ -249,8 +249,8 @@ async def schedule_delete_by_user(
     try:
         await applet_service.send_notification_to_applet_respondents(
             applet_id,
-            "Your schedule has been changed, click to update.",
-            "Your schedule has been changed, click to update.",
+            "Your schedule has been changed, tap to update.",
+            "Your schedule has been changed, tap to update.",
             FirebaseNotificationType.SCHEDULE_UPDATED,
             respondent_ids=[respondent_id],
         )
@@ -347,8 +347,8 @@ async def schedule_remove_individual_calendar(
     try:
         await applet_service.send_notification_to_applet_respondents(
             applet_id,
-            "Your schedule has been changed, click to update.",
-            "Your schedule has been changed, click to update.",
+            "Your schedule has been changed, tap to update.",
+            "Your schedule has been changed, tap to update.",
             FirebaseNotificationType.SCHEDULE_UPDATED,
             respondent_ids=[respondent_id],
         )
@@ -394,8 +394,8 @@ async def schedule_create_individual(
     try:
         await applet_service.send_notification_to_applet_respondents(
             applet_id,
-            "Your schedule has been changed, click to update.",
-            "Your schedule has been changed, click to update.",
+            "Your schedule has been changed, tap to update.",
+            "Your schedule has been changed, tap to update.",
             FirebaseNotificationType.SCHEDULE_UPDATED,
             respondent_ids=[respondent_id],
         )
