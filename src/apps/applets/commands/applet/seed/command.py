@@ -209,6 +209,9 @@ async def update_first_event_version(
                 "start_date": getattr(event_data, "start_date", None),
                 "end_date": getattr(event_data, "end_date", None),
                 "selected_date": getattr(event_data, "selected_date", None),
+                "weekdays": event_data.weekdays,
+                "interval": event_data.interval,
+                "length_days": event_data.length_days,
             }
         )
 

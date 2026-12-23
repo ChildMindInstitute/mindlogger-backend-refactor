@@ -179,6 +179,9 @@ class ExportDeviceHistoryDto(PublicModel):
     start_time: datetime.time
     end_date: date | None = None
     end_time: datetime.time
+    weekdays: list[int] | None = None
+    interval: int = 1
+    length_days: int | None = None
     access_before_schedule: bool | None = None
     created_at: datetime.datetime
     user_time_zone: str | None = None

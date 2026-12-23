@@ -1514,7 +1514,7 @@ class TestSchedule:
         with pytest.raises(LengthDaysPeriodicityError):
             await EventCRUD(session).save(event)
 
-    async def test_schedule_history_export_carries_weekdays_interval_and_length_days(
+    async def test_schedule_history_exports_carry_weekdays_interval_and_length_days(
         self,
         client: TestClient,
         applet: AppletFull,
@@ -1534,6 +1534,15 @@ class TestSchedule:
         event_id = response.json()["result"]["id"]
 
         response = await client.get(f"{self.schedule_url.format(applet_id=applet.id)}/history")
+        assert response.status_code == http.HTTPStatus.OK
+        rows = [row for row in response.json()["result"] if row["eventId"] == event_id]
+        assert len(rows) == 1
+        assert (rows[0]["weekdays"], rows[0]["interval"], rows[0]["lengthDays"]) == ([1, 4], 2, 2)
+
+        # The devices' history of the same event, recorded when a device fetches its schedules.
+        response = await client.get(self.respondent_schedules_user_two_weeks_url, headers={"Device-Id": "device"})
+        assert response.status_code == http.HTTPStatus.OK
+        response = await client.get(f"{self.schedule_url.format(applet_id=applet.id)}/device_history")
         assert response.status_code == http.HTTPStatus.OK
         rows = [row for row in response.json()["result"] if row["eventId"] == event_id]
         assert len(rows) == 1
