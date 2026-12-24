@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from apps.activities.domain.activity_base import ActivityBase
 from apps.activities.domain.activity_item_base import BaseActivityItem
@@ -15,6 +15,7 @@ from apps.activities.domain.custom_validation import (
 )
 from apps.activities.errors import DuplicateActivityItemNameNameError
 from apps.shared.domain import InternalModel
+from apps.shared.domain.custom_validations import validate_name
 
 
 class ActivityItemCreate(BaseActivityItem, InternalModel):
@@ -30,6 +31,11 @@ class ActivityCreate(ActivityBase, InternalModel):
     key: uuid.UUID
     items: Annotated[list[ActivityItemCreate], Field(default_factory=list)]
     extra_fields: Annotated[dict, Field(default_factory=dict)]
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return validate_name(value)
 
     @model_validator(mode="after")
     def validate_existing_ids_for_duplicate(self) -> Self:
