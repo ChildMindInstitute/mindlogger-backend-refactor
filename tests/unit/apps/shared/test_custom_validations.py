@@ -1,0 +1,34 @@
+import pytest
+
+from apps.shared.domain.custom_validations import InvalidNameError, validate_name
+
+
+@pytest.mark.parametrize(
+    "name",
+    (
+        "https://example.com",
+        "http://example",
+        "Visit www.example",
+        "Verify at example.com",
+        "Contact me@example.org",
+    ),
+)
+def test_validate_name_rejects_link(name: str):
+    with pytest.raises(InvalidNameError):
+        validate_name(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    (
+        "Week 1 Survey",
+        "Ph.D. Study",
+        "Version 2.0",
+        "U.S.A. Study",
+        "Mood. Tracker",
+        "Dose 1.5mg",
+        "A/B Trails iPad",
+    ),
+)
+def test_validate_name_accepts_name_without_link(name: str):
+    assert validate_name(name) == name
