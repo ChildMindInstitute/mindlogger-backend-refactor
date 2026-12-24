@@ -6,6 +6,7 @@ from pydantic import EmailStr, Field, field_validator
 
 from apps.shared.bcrypt import get_password_hash
 from apps.shared.domain import InternalModel, PublicModel
+from apps.shared.domain.custom_validations import validate_name
 from apps.shared.hashing import hash_sha224
 from apps.users.db.schemas import UserDeviceSchema
 from apps.users.password_validation import PasswordValidator
@@ -60,6 +61,11 @@ class UserCreateRequest(PublicModel):
         ),
     ]
 
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return validate_name(value)
+
     @field_validator("password")
     @classmethod
     def validate_password(cls, value: str) -> str:
@@ -89,6 +95,11 @@ class UserUpdateRequest(InternalModel):
 
     first_name: str
     last_name: str
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return validate_name(value)
 
 
 class SoftDeleteUserRequest(UserUpdateRequest):
