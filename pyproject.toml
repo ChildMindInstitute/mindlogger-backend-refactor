@@ -22,7 +22,6 @@ dependencies = [
   "fastapi-mail>=1.6.3",
   "firebase-admin==6.9.*",
   "jinja2==3.1.*",
-  "nh3==0.3.*",
   "pydantic[email]>=2.0",
   "pyjwt>=2.14.0",
   "pymongo==4.18.3",
