@@ -1,5 +1,6 @@
 import datetime
 import mimetypes
+import re
 import uuid
 from gettext import gettext as _
 from urllib.parse import urlparse
@@ -16,9 +17,14 @@ __all__ = [
     "validate_audio",
     "extract_history_version",
     "validate_uuid",
+    "validate_name",
 ]
 
 from apps.shared.exception import ValidationError
+
+
+class InvalidNameError(ValidationError):
+    message = _("Name cannot contain links.")
 
 
 class InvalidImageError(ValidationError):
@@ -68,6 +74,16 @@ def _get_mimetype_from_url(value: str) -> str | None:
         return r.headers.get("content-type")
     except Exception:
         return None
+
+
+LINK_REGEX = re.compile(r"https?://|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b", re.IGNORECASE)
+
+
+def validate_name(value: str) -> str:
+    # Names appear in emails where clients can turn URLs into links (M2-3376)
+    if LINK_REGEX.search(value):
+        raise InvalidNameError()
+    return value
 
 
 def validate_color(value: str | Color) -> str:
