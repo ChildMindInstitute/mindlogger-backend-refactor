@@ -2,9 +2,10 @@ import datetime
 import uuid
 from typing import Annotated
 
-from pydantic import BaseModel, Field, IPvAnyAddress, PositiveInt
+from pydantic import BaseModel, Field, IPvAnyAddress, PositiveInt, field_validator
 
 from apps.shared.domain import InternalModel
+from apps.shared.domain.custom_validations import validate_name
 from apps.shared.enums import Language
 
 
@@ -43,6 +44,11 @@ class AppletBaseInfo(BaseModel):
 
 class AppletBase(AppletBaseInfo):
     encryption: Encryption
+
+    @field_validator("display_name")
+    @classmethod
+    def validate_display_name(cls, value: str) -> str:
+        return validate_name(value)
 
 
 class AppletFetchBase(AppletReportConfigurationBase, AppletBaseInfo):
