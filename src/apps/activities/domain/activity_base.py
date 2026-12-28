@@ -1,10 +1,9 @@
 from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from apps.activities.domain.response_type_config import PerformanceTaskType
 from apps.activities.domain.scores_reports import ScoresAndReports, SubscaleSetting
-from apps.shared.domain.custom_validations import sanitize_string
 from apps.shared.enums import Language
 
 
@@ -24,18 +23,3 @@ class ActivityBase(BaseModel):
     performance_task_type: PerformanceTaskType | None = None
     is_performance_task: bool = False
     auto_assign: bool | None = True
-
-    @field_validator("name")
-    @classmethod
-    def validate_string(cls, value):
-        return sanitize_string(value)
-
-    @field_validator("description")
-    @classmethod
-    def validate_description(cls, value):
-        if isinstance(value, dict):
-            for key in value:
-                value[key] = sanitize_string(value[key])
-        elif isinstance(value, str):
-            value = sanitize_string(value)
-        return value

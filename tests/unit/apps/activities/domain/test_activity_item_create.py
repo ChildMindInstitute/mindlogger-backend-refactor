@@ -592,11 +592,12 @@ def test_create_slider_item__add_scores_is_true_with_scores_float_rounded(slider
         assert score in rounded_score
 
 
-def test_create_message_item__sanitize_question(message_item_create):
+def test_create_message_item__question_stored_unchanged(message_item_create):
+    question = "> One < Two & <script>alert('test')</script>"
     data = message_item_create.model_dump()
-    data["question"] = {"en": "One <script>alert('test')</script> Two"}
+    data["question"] = {"en": question}
     item = ActivityItemCreate(**data)
-    assert item.question["en"] == "One  Two"
+    assert item.question["en"] == question
 
 
 def test_single_select_logic(base_item_data, request) -> None:

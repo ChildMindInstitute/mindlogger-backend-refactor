@@ -676,7 +676,7 @@ class TestActivityItems:
         "item_fixture",
         ("message_item_create",),
     )
-    async def test_create_applet_with_activity_sanitize_strings(
+    async def test_create_applet_with_activity_stores_text_unchanged(
         self,
         client: TestClient,
         tom: User,
@@ -684,19 +684,18 @@ class TestActivityItems:
         item_fixture: str,
         request: FixtureRequest,
     ):
-        text_with_script_inside = "One <script>alert('test')</script> Two"
-        sanitized_text = "One  Two"
+        text = "One < Two > Three & <script>alert('test')</script>\u00a0Four"
         client.login(tom)
         item_create = request.getfixturevalue(item_fixture)
-        item_create.question = {"en": text_with_script_inside}
+        item_create.question = {"en": text}
         data = applet_minimal_data.model_copy(deep=True)
         data.activities[0].items = [item_create]
 
-        data.display_name = text_with_script_inside
-        data.about = {Language.ENGLISH: text_with_script_inside}
-        data.description = {Language.ENGLISH: text_with_script_inside}
-        data.activities[0].name = text_with_script_inside
-        data.activities[0].description = {Language.ENGLISH: text_with_script_inside}
+        data.display_name = text
+        data.about = {Language.ENGLISH: text}
+        data.description = {Language.ENGLISH: text}
+        data.activities[0].name = text
+        data.activities[0].description = {Language.ENGLISH: text}
 
         resp = await client.post(self.applet_create_url.format(owner_id=tom.id), data=data)
         assert resp.status_code == http.HTTPStatus.CREATED
@@ -705,33 +704,32 @@ class TestActivityItems:
         )
         assert resp.status_code == http.HTTPStatus.OK
         result = resp.json()["result"]
-        result["displayName"] = sanitized_text
-        result["about"] = sanitized_text
-        result["description"] = sanitized_text
-        result["activities"][0]["name"] = sanitized_text
-        result["activities"][0]["description"] = sanitized_text
+        assert result["displayName"] == text
+        assert result["about"] == {"en": text}
+        assert result["description"] == {"en": text}
+        assert result["activities"][0]["name"] == text
+        assert result["activities"][0]["description"] == {"en": text}
         items = result["activities"][0]["items"]
         assert len(items) == 1
         item = items[0]
         assert item["responseType"] == item_create.response_type
         assert item["name"] == item_create.name
-        assert item["question"] == {"en": sanitized_text}
+        assert item["question"] == {"en": text}
         assert item["isHidden"] == item_create.is_hidden
         assert not item["allowEdit"]
 
-    async def test_create_applet_flow_sanitize_strings(
+    async def test_create_applet_flow_stores_text_unchanged(
         self, client: TestClient, applet_minimal_data: AppletCreate, tom: User
     ) -> None:
         client.login(tom)
-        text_with_script_inside = "One <script>alert('test')</script> Two"
-        sanitized_text = "One  Two"
+        text = "One < Two > Three & <script>alert('test')</script>\u00a0Four"
         data = applet_minimal_data.model_dump()
         activity_key = data["activities"][0]["key"]
         data["activity_flows"].append(
             dict(
-                name=text_with_script_inside,
+                name=text,
                 description=dict(
-                    en=text_with_script_inside,
+                    en=text,
                 ),
                 items=[dict(activity_key=activity_key)],
             )
@@ -743,5 +741,5 @@ class TestActivityItems:
 
         assert resp.status_code == http.HTTPStatus.CREATED
         result = resp.json()["result"]
-        assert result["activityFlows"][0]["name"] == sanitized_text
-        assert result["activityFlows"][0]["description"]["en"] == sanitized_text
+        assert result["activityFlows"][0]["name"] == text
+        assert result["activityFlows"][0]["description"]["en"] == text

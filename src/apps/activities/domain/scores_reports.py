@@ -22,7 +22,6 @@ from apps.activities.errors import (
     ScoreConditionItemNameError,
 )
 from apps.shared.domain import PublicModel
-from apps.shared.domain.custom_validations import sanitize_string
 
 
 class CalculationType(enum.StrEnum):
@@ -44,13 +43,6 @@ class ScoreConditionalLogic(PublicModel):
     items_print: Annotated[list[str], Field(default_factory=list)]
     match: Match = Match.ALL
     conditions: list[ScoreCondition]
-
-    @field_validator("message")
-    @classmethod
-    def validate_string(cls, value):
-        if value is not None:
-            return sanitize_string(value)
-        return value
 
 
 class ReportType(enum.StrEnum):
@@ -93,13 +85,6 @@ class Score(PublicModel):
 
         return value
 
-    @field_validator("message")
-    @classmethod
-    def validate_string(cls, value):
-        if value is not None:
-            return sanitize_string(value)
-        return value
-
 
 class SectionConditionalLogic(PublicModel):
     match: Match = Match.ALL
@@ -112,13 +97,6 @@ class Section(PublicModel):
     message: str | None = None
     items_print: Annotated[list[str], Field(default_factory=list)]
     conditional_logic: SectionConditionalLogic | None = None
-
-    @field_validator("message")
-    @classmethod
-    def validate_string(cls, value):
-        if value is not None:
-            return sanitize_string(value)
-        return value
 
 
 class ScoresAndReports(PublicModel):

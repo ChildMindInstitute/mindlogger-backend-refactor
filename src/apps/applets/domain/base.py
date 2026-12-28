@@ -2,10 +2,9 @@ import datetime
 import uuid
 from typing import Annotated
 
-from pydantic import BaseModel, Field, IPvAnyAddress, PositiveInt, field_validator
+from pydantic import BaseModel, Field, IPvAnyAddress, PositiveInt
 
 from apps.shared.domain import InternalModel
-from apps.shared.domain.custom_validations import sanitize_string
 from apps.shared.enums import Language
 
 
@@ -16,11 +15,6 @@ class AppletReportConfigurationBase(BaseModel):
     report_include_user_id: bool = False
     report_include_case_id: bool = False
     report_email_body: str = ""
-
-    @field_validator("report_email_body")
-    @classmethod
-    def validate_string(cls, value):
-        return sanitize_string(value)
 
 
 class Encryption(InternalModel):
@@ -45,21 +39,6 @@ class AppletBaseInfo(BaseModel):
     stream_enabled: bool | None = None
     stream_ip_address: IPvAnyAddress | None = None
     stream_port: PositiveInt | None = None
-
-    @field_validator("description", "about")
-    @classmethod
-    def validate_dict(cls, value):
-        if isinstance(value, dict):
-            for key in value:
-                value[key] = sanitize_string(value[key])
-        elif isinstance(value, str):
-            value = sanitize_string(value)
-        return value
-
-    @field_validator("display_name")
-    @classmethod
-    def validate_string(cls, value):
-        return sanitize_string(value)
 
 
 class AppletBase(AppletBaseInfo):

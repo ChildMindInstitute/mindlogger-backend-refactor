@@ -103,31 +103,28 @@ def test_score_conditional_logic_condition_item_name_is_not_the_same_with_score_
         Score(**data)
 
 
-def test_score_conditional_logic_sanitize_string(  # noqa: E501
-    score: Score,
-):
-    text_with_script_inside = "One <script>alert('test')</script> Two"
-    sanitized_text = "One  Two"
-    score.message = text_with_script_inside
-
-    assert score.message == sanitized_text
+# Markdown is stored as entered and sanitized as HTML when it is displayed
+MARKDOWN_MESSAGE = "> Score < 5 & `<b>` <script>alert('test')</script>"
 
 
-def test_score_sanitize_string(  # noqa: E501
+def test_score_message_stored_unchanged(score: Score):
+    data = score.model_dump()
+    data["message"] = MARKDOWN_MESSAGE
+
+    assert Score(**data).message == MARKDOWN_MESSAGE
+
+
+def test_score_conditional_logic_message_stored_unchanged(
     score_conditional_logic: ScoreConditionalLogic,
 ):
-    text_with_script_inside = "One <script>alert('test')</script> Two"
-    sanitized_text = "One  Two"
-    score_conditional_logic.message = text_with_script_inside
+    data = score_conditional_logic.model_dump()
+    data["message"] = MARKDOWN_MESSAGE
 
-    assert score_conditional_logic.message == sanitized_text
+    assert ScoreConditionalLogic(**data).message == MARKDOWN_MESSAGE
 
 
-def test_section_sanitize_string(  # noqa: E501
-    section: Section,
-):
-    text_with_script_inside = "One <script>alert('test')</script> Two"
-    sanitized_text = "One  Two"
-    section.message = text_with_script_inside
+def test_section_message_stored_unchanged(section: Section):
+    data = section.model_dump()
+    data["message"] = MARKDOWN_MESSAGE
 
-    assert section.message == sanitized_text
+    assert Section(**data).message == MARKDOWN_MESSAGE
