@@ -1,11 +1,12 @@
 import datetime
 import mimetypes
-import re
 import uuid
 from gettext import gettext as _
 from urllib.parse import urlparse
 
 import requests
+from linkify_it import LinkifyIt
+from linkify_it.tlds import TLDS
 from pydantic import BaseModel, HttpUrl
 from pydantic import ValidationError as PValidationError
 from pydantic_core.core_schema import ValidationInfo
@@ -76,12 +77,13 @@ def _get_mimetype_from_url(value: str) -> str | None:
         return None
 
 
-LINK_REGEX = re.compile(r"https?://|www\.|\b[\w-]+\.[^\W\d_]{2,}\b", re.IGNORECASE)
+# Add the full IANA list and keep the defaults, which include the Unicode "рф"
+linkify = LinkifyIt().tlds(TLDS, True)
 
 
 def validate_name(value: str) -> str:
     # Names appear in emails where clients can turn URLs into links (M2-3376)
-    if LINK_REGEX.search(value):
+    if linkify.test(value):
         raise InvalidNameError()
     return value
 
