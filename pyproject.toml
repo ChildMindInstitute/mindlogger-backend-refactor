@@ -41,6 +41,7 @@ dependencies = [
   "pydantic-extra-types>=2.0",
   "regex>=2025.11.3",
   "httpx2>=2.13.1",
+  "linkify-it-py>=2.2.3",
 ]
 
 [tool.ruff]
