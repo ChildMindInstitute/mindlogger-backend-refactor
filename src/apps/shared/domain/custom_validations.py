@@ -76,7 +76,7 @@ def _get_mimetype_from_url(value: str) -> str | None:
         return None
 
 
-LINK_REGEX = re.compile(r"https?://|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b", re.IGNORECASE)
+LINK_REGEX = re.compile(r"https?://|www\.|\b[\w-]+\.[^\W\d_]{2,}\b", re.IGNORECASE)
 
 
 def validate_name(value: str) -> str:
