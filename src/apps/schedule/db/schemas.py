@@ -8,13 +8,14 @@ from sqlalchemy import (
     Index,
     Integer,
     Interval,
+    SmallInteger,
     String,
     Text,
     Time,
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import ENUM, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, ENUM, UUID
 
 from infrastructure.database.base import Base
 from infrastructure.database.mixins import HistoryAware
@@ -39,6 +40,12 @@ class _BaseEventSchema:
     start_date = Column(Date, nullable=True)
     end_date = Column(Date, nullable=True)
     selected_date = Column(Date, nullable=True)
+    # ISO weekdays (1 = Monday ... 7 = Sunday) a WEEKLY or WEEKDAYS event opens on
+    weekdays = Column(ARRAY(SmallInteger), nullable=True)
+    # Every N days (DAILY) or weeks (WEEKLY)
+    interval = Column(SmallInteger, nullable=False, default=1, server_default=text("1"))
+    # The window closes length_days days after the day it opens, at end_time. Null for ALWAYS.
+    length_days = Column(SmallInteger, nullable=True)
     event_type = Column(ENUM("activity", "flow", name="event_type_enum", create_type=False), nullable=False)
     activity_id = Column(UUID(as_uuid=True), nullable=True)
     activity_flow_id = Column(UUID(as_uuid=True), nullable=True)

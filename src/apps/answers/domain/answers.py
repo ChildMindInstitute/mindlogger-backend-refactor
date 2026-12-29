@@ -683,6 +683,13 @@ class CompletedEntity(PublicModel):
     local_end_time: datetime.time
     start_time: datetime.datetime
     end_time: datetime.datetime
+    scheduled_time: Annotated[
+        datetime.datetime | None,
+        Field(
+            description="When the window this answer belongs to opened, as the app sent it: with the scheduled event, "
+            "the window's identity.",
+        ),
+    ] = None
     is_flow_completed: bool | None = None
     activity_flow_order: Annotated[
         int | None,
@@ -707,9 +714,9 @@ class CompletedEntity(PublicModel):
         ),
     ] = None
 
-    @field_serializer("start_time", "end_time", when_used="json")
-    def datetime_to_ms(self, value: datetime.datetime):
-        return int(value.replace(tzinfo=datetime.timezone.utc).timestamp() * 1000)
+    @field_serializer("start_time", "end_time", "scheduled_time", when_used="json")
+    def datetime_to_ms(self, value: datetime.datetime | None):
+        return int(value.replace(tzinfo=datetime.timezone.utc).timestamp() * 1000) if value else None
 
     @model_serializer(mode="wrap", when_used="json")
     def _model_serializer(self, serializer, info):

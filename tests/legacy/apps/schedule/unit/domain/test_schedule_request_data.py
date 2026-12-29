@@ -4,9 +4,10 @@ from typing import cast
 
 import pytest
 from pytest import FixtureRequest
+from pytest_mock import MockerFixture
 
 from apps.schedule import errors
-from apps.schedule.domain.constants import NotificationTriggerType, PeriodicityType, TimerType
+from apps.schedule.domain.constants import EventType, NotificationTriggerType, PeriodicityType, TimerType
 from apps.schedule.domain.schedule import (
     EventRequest,
     HourMinute,
@@ -15,7 +16,9 @@ from apps.schedule.domain.schedule import (
     PeriodicityRequest,
     ReminderSettingRequest,
 )
+from apps.schedule.domain.schedule.internal import EventCreate
 from apps.shared.exception import FieldError
+from config import settings
 
 
 @pytest.fixture
@@ -575,5 +578,123 @@ def test_event_cross_day_with_reminder_notification__at_time_not_in_between_star
     event_request.notification = notification_reminder
     data = event_request.model_dump()
     data["notification"]["reminder"]["reminder_time"] = str(out_of_range_time)
+    with pytest.raises(errors.UnavailableActivityOrFlowError):
+        EventRequest(**data)
+
+
+@pytest.mark.parametrize(
+    "start_time, end_time, length_days",
+    (
+        # The seed config sends a naive start and a UTC-aware end; Python refuses to order the two.
+        (datetime.time(0, 0), datetime.time(23, 59, tzinfo=datetime.UTC), 0),
+        (datetime.time(22, 0), datetime.time(6, 0, tzinfo=datetime.UTC), 1),
+        (datetime.time(9, 0, tzinfo=datetime.UTC), datetime.time(10, 0), 0),
+    ),
+)
+def test_event_mixed_naive_and_aware_times_derive_length_days(
+    event_daily_data: EventRequest, start_time: datetime.time, end_time: datetime.time, length_days: int
+):
+    data = event_daily_data.model_dump()
+    data.update(start_time=start_time, end_time=end_time)
+    assert EventRequest(**data).effective_length_days == length_days
+    # the explicit-length paths order the times too
+    assert EventRequest(**{**data, "length_days": length_days}).effective_length_days == length_days
+
+    written = EventCreate(
+        applet_id=uuid.uuid4(),
+        periodicity=PeriodicityType.DAILY,
+        start_time=start_time,
+        end_time=end_time,
+        timer_type=TimerType.NOT_SET,
+        event_type=EventType.ACTIVITY,
+        activity_id=uuid.uuid4(),
+    )
+    assert written.length_days == length_days
+
+
+@pytest.mark.parametrize(
+    "start_time, end_time, length_days",
+    (
+        (datetime.time(0, 0), datetime.time(0, 0), 1),  # all day
+        (datetime.time(9, 0), datetime.time(9, 0), 1),
+        (datetime.time(9, 0), datetime.time(18, 0), 1),
+        (datetime.time(9, 0), datetime.time(8, 0), 2),
+    ),
+)
+def test_event_window_of_24_hours_or_more_needs_the_setting(
+    event_daily_data: EventRequest,
+    mocker: MockerFixture,
+    start_time: datetime.time,
+    end_time: datetime.time,
+    length_days: int,
+):
+    data = event_daily_data.model_dump() | dict(start_time=start_time, end_time=end_time, length_days=length_days)
+    with pytest.raises(errors.ExtendedScheduleNotEnabledError):
+        EventRequest(**data)
+    mocker.patch.object(settings.schedule, "extended_shapes", True)
+    assert EventRequest(**data).effective_length_days == length_days
+
+
+def test_event_overnight_window_does_not_need_the_setting(event_daily_data: EventRequest):
+    data = event_daily_data.model_dump()
+    data |= dict(start_time=datetime.time(9, 0), end_time=datetime.time(8, 59), length_days=1)
+    assert EventRequest(**data).effective_length_days == 1
+
+
+def test_event_weekly_on_another_weekday_than_selected_date_needs_the_setting(
+    event_daily_data: EventRequest, mocker: MockerFixture
+):
+    data = event_daily_data.model_dump()
+    # selected_date is a Tuesday.
+    data["periodicity"] = dict(type=PeriodicityType.WEEKLY, selected_date=datetime.date(2026, 12, 1), weekdays=[2])
+    assert EventRequest(**data).periodicity.effective_weekdays == [2]
+    data["periodicity"]["weekdays"] = [1]
+    with pytest.raises(errors.ExtendedScheduleNotEnabledError):
+        EventRequest(**data)
+    mocker.patch.object(settings.schedule, "extended_shapes", True)
+    assert EventRequest(**data).periodicity.effective_weekdays == [1]
+
+
+@pytest.mark.parametrize("length_days", (0, 1, 3))
+def test_event_always_available_takes_no_length_days(event_always_data: EventRequest, length_days: int):
+    data = event_always_data.model_dump() | dict(length_days=length_days)
+    with pytest.raises(errors.LengthDaysPeriodicityError):
+        EventRequest(**data)
+
+
+@pytest.mark.parametrize("interval", (0, 32768))
+def test_periodicity_interval_must_fit_its_column(interval: int):
+    with pytest.raises(errors.IntervalRangeError):
+        PeriodicityRequest(type=PeriodicityType.DAILY, start_date=datetime.date(2026, 12, 1), interval=interval)
+
+
+@pytest.mark.parametrize("aware", ("start_time", "end_time", "at_time", "from_time", "to_time", "reminder_time"))
+@pytest.mark.parametrize("overnight", (False, True))
+def test_event_notifications_are_checked_with_mixed_naive_and_aware_times(
+    event_daily_data: EventRequest, aware: str, overnight: bool
+):
+    # Each time in turn is UTC-aware beside naive ones, for a window that holds them all.
+    times = dict(
+        start_time=datetime.time(20, 0) if overnight else datetime.time(9, 0),
+        end_time=datetime.time(19, 0) if overnight else datetime.time(17, 0),
+        at_time=datetime.time(10, 0),
+        from_time=datetime.time(11, 0),
+        to_time=datetime.time(12, 0),
+        reminder_time=datetime.time(13, 0),
+    )
+    times[aware] = times[aware].replace(tzinfo=datetime.UTC)
+    data = event_daily_data.model_dump() | dict(start_time=times["start_time"], end_time=times["end_time"])
+    data["notification"] = Notification(
+        notifications=[
+            NotificationSettingRequest(trigger_type=NotificationTriggerType.FIXED, at_time=times["at_time"]),
+            NotificationSettingRequest(
+                trigger_type=NotificationTriggerType.RANDOM, from_time=times["from_time"], to_time=times["to_time"]
+            ),
+        ],
+        reminder=ReminderSettingRequest(activity_incomplete=0, reminder_time=times["reminder_time"]),
+    )
+    EventRequest(**data)
+
+    data["notification"].notifications[0].at_time = datetime.time(19, 30, tzinfo=datetime.UTC)
     with pytest.raises(errors.UnavailableActivityOrFlowError):
         EventRequest(**data)

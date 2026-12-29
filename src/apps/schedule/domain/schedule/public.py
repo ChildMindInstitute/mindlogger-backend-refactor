@@ -116,6 +116,12 @@ class EventAvailabilityDto(PublicModel):
     allowAccessBeforeFromTime: bool | None = None
     startDate: date | None = None
     endDate: date | None = None
+    # ISO weekdays (1 = Monday ... 7 = Sunday) for WEEKLY and WEEKDAYS
+    weekdays: list[int] | None = None
+    # Every N days (DAILY) or weeks (WEEKLY), counted from startDate
+    interval: int = 1
+    # The window closes lengthDays days after the day it opens, at timeTo. Null for AlwaysAvailable.
+    lengthDays: int | None = None
 
 
 class ScheduleEventDto(PublicModel):
@@ -159,6 +165,9 @@ class ExportEventHistoryDto(PublicModel):
     end_date: date | None = None
     end_time: datetime.time
     selected_date: date | None = None
+    weekdays: list[int] | None = None
+    interval: int = 1
+    length_days: int | None = None
 
 
 class ExportDeviceHistoryDto(PublicModel):
@@ -170,6 +179,9 @@ class ExportDeviceHistoryDto(PublicModel):
     start_time: datetime.time
     end_date: date | None = None
     end_time: datetime.time
+    weekdays: list[int] | None = None
+    interval: int = 1
+    length_days: int | None = None
     access_before_schedule: bool | None = None
     created_at: datetime.datetime
     user_time_zone: str | None = None

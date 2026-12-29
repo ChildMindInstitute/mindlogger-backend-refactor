@@ -22,6 +22,7 @@ from config.password import PasswordSettings
 from config.prolific_respondent import ProlificRespondent
 from config.rabbitmq import RabbitMQSettings
 from config.redis import RedisSettings
+from config.schedule import ScheduleSettings
 from config.secret import SecretSettings
 from config.service import JsonLdConverterSettings, ServiceSettings
 from config.superuser import SuperAdmin
@@ -99,6 +100,7 @@ class Settings(BaseSettings):
     multi_informant: MultiInformantSettings = MultiInformantSettings()
 
     oneup_health: OneUpHealthSettings = OneUpHealthSettings()
+    schedule: ScheduleSettings = ScheduleSettings()
 
     @property
     def uploads_dir(self):

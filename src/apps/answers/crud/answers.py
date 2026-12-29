@@ -621,6 +621,7 @@ class AnswersCRUD(BaseCRUD[AnswerSchema]):
                 AnswerItemSchema.local_end_time,
                 AnswerItemSchema.start_datetime.label("start_time"),
                 AnswerItemSchema.end_datetime.label("end_time"),
+                AnswerItemSchema.scheduled_datetime.label("scheduled_time"),
             )
             .join(AnswerItemSchema, AnswerItemSchema.answer_id == AnswerSchema.id)
             .where(
@@ -730,6 +731,7 @@ class AnswersCRUD(BaseCRUD[AnswerSchema]):
                 AnswerItemSchema.local_end_time,
                 AnswerItemSchema.start_datetime.label("start_time"),
                 AnswerItemSchema.end_datetime.label("end_time"),
+                AnswerItemSchema.scheduled_datetime.label("scheduled_time"),
             )
             .join(AnswerItemSchema, AnswerItemSchema.answer_id == AnswerSchema.id)
             .where(

@@ -4899,6 +4899,7 @@ class TestAnswerActivityItems(BaseTest):
             "localEndTime",
             "startTime",
             "endTime",
+            "scheduledTime",
             "isFlowCompleted",
             "activityFlowOrder",
         }
@@ -4909,6 +4910,32 @@ class TestAnswerActivityItems(BaseTest):
         assert activity["localEndTime"] == str(olive_answer_create.answer.local_end_time)
         assert activity["isFlowCompleted"] is None
         assert activity["activityFlowOrder"] is None
+        assert activity["scheduledTime"] is None  # the fixture's answer was sent with no scheduled time
+
+    async def test_applet_completions_return_the_scheduled_time_sent_with_the_answer(
+        self,
+        client: TestClient,
+        session: AsyncSession,
+        olive: User,
+        tom: User,
+        answer_create: AppletAnswerCreate,
+    ):
+        """The window's open instant the app sent comes back as sent: with the event, the window's identity."""
+        scheduled = datetime.datetime(2026, 12, 7, 12, 30)
+        answer_create.answer.scheduled_time = scheduled
+        await UserAppletAccessService(session, tom.id, answer_create.applet_id).add_role(olive.id, Role.RESPONDENT)
+        await AnswerService(session, olive.id).create_answer(answer_create)
+        client.login(olive)
+
+        local_end_date = cast(datetime.date, answer_create.answer.local_end_date)
+        response = await client.get(
+            self.applet_answers_completions_url.format(applet_id=str(answer_create.applet_id)),
+            {"fromDate": local_end_date.isoformat()},
+        )
+
+        assert response.status_code == http.HTTPStatus.OK
+        (activity,) = response.json()["result"]["activities"]
+        assert activity["scheduledTime"] == int(scheduled.replace(tzinfo=datetime.UTC).timestamp() * 1000)
 
     @pytest.mark.parametrize("use_version", [False, True])
     @pytest.mark.parametrize("include_in_progress", [False, True])
@@ -5032,6 +5059,7 @@ class TestAnswerActivityItems(BaseTest):
             "localEndTime",
             "startTime",
             "endTime",
+            "scheduledTime",
             "isFlowCompleted",
             "activityFlowOrder",
         }
@@ -5042,6 +5070,7 @@ class TestAnswerActivityItems(BaseTest):
         assert activity_data["localEndTime"] == str(olive_answer_create.answer.local_end_time)
         assert activity_data["isFlowCompleted"] is None
         assert activity_data["activityFlowOrder"] is None
+        assert activity_data["scheduledTime"] is None
 
         for applet_data in data:
             if applet_data["id"] != str(olive_answer.applet_id):
