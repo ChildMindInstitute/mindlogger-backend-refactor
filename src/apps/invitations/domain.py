@@ -8,6 +8,7 @@ from pydantic import ConfigDict, EmailStr, Field, field_validator
 from apps.applets.domain import ManagersRole, Role
 from apps.invitations.constants import InvitationStatus
 from apps.shared.domain import InternalModel, PublicModel
+from apps.shared.domain.custom_validations import validate_name
 
 
 class Applet(PublicModel):
@@ -58,6 +59,11 @@ class _InvitationRequest(PublicModel):
         ),
     ]
     language: Annotated[InvitationLanguage, Field(description="This field represents the language of invitation")]
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return validate_name(value)
 
     @field_validator("email")
     @classmethod
@@ -465,6 +471,11 @@ class ShellAccountCreateRequest(PublicModel):
     nickname: str | None = None
     email: str | None = None
     tag: str | None = None
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return validate_name(value)
 
     @field_validator("email", mode="before")
     @classmethod

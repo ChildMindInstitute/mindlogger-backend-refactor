@@ -5,6 +5,8 @@ from gettext import gettext as _
 from urllib.parse import urlparse
 
 import requests
+from linkify_it import LinkifyIt
+from linkify_it.tlds import TLDS
 from pydantic import BaseModel, HttpUrl
 from pydantic import ValidationError as PValidationError
 from pydantic_core.core_schema import ValidationInfo
@@ -16,9 +18,14 @@ __all__ = [
     "validate_audio",
     "extract_history_version",
     "validate_uuid",
+    "validate_name",
 ]
 
 from apps.shared.exception import ValidationError
+
+
+class InvalidNameError(ValidationError):
+    message = _("Name cannot contain links.")
 
 
 class InvalidImageError(ValidationError):
@@ -68,6 +75,17 @@ def _get_mimetype_from_url(value: str) -> str | None:
         return r.headers.get("content-type")
     except Exception:
         return None
+
+
+# Add the full IANA list and keep the defaults, which include the Unicode "рф"
+linkify = LinkifyIt().tlds(TLDS, True)
+
+
+def validate_name(value: str) -> str:
+    # Names appear in emails where clients can turn URLs into links (M2-3376)
+    if linkify.test(value):
+        raise InvalidNameError()
+    return value
 
 
 def validate_color(value: str | Color) -> str:

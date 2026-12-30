@@ -2,10 +2,11 @@ import uuid
 from gettext import gettext as _
 from typing import Self
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 
 from apps.activity_flows.domain.base import FlowBase
 from apps.shared.domain import PublicModel
+from apps.shared.domain.custom_validations import validate_name
 
 
 class ActivityFlowItemUpdate(PublicModel):
@@ -22,6 +23,11 @@ class PreparedFlowItemUpdate(PublicModel):
 class FlowUpdate(FlowBase, PublicModel):
     id: uuid.UUID | None = None
     items: list[ActivityFlowItemUpdate]
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return validate_name(value)
 
 
 class ActivityFlowReportConfiguration(PublicModel):

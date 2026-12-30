@@ -4,6 +4,7 @@ import uuid
 from pydantic import EmailStr, field_validator
 
 from apps.shared.domain import InternalModel, PublicModel
+from apps.shared.domain.custom_validations import validate_name
 from apps.workspaces.domain.constants import Role
 
 
@@ -57,6 +58,11 @@ class SubjectCreateRequest(PublicModel):
     nickname: str | None = None
     email: EmailStr | None = None
     tag: str | None = None
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return validate_name(value)
 
     @field_validator("email")
     @classmethod
