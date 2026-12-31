@@ -58,6 +58,10 @@ start-deps:
 	${DOCKER_COMPOSE_CMD} up --remove-orphans redis postgres rabbitmq
 
 
+.PHONY: build
+build:
+	${DOCKER_COMPOSE_CMD} build app
+
 # Build everything in the compose file
 .PHONY: build-all
 build-all:
@@ -131,3 +135,8 @@ cqf:
 aws-scan:
 	git secrets --register-aws --global && \
 	pre-commit install
+
+.PHONY: check
+check:
+	trivy image --ignore-policy trivy-ignore.rego \
+  		--severity HIGH,CRITICAL mindlogger_backend:latest
